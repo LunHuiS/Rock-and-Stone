@@ -29,6 +29,11 @@ public class SpiderIdleGripGoal extends Goal
     @Override
     public boolean canUse()
     {
+        // The charge goal owns the mob while it escapes fire or lava, both goals must not fight.
+        if (SpiderChargeGoal.needsEscape(this.mob))
+        {
+            return false;
+        }
         LivingEntity target = this.mob.getTarget();
         if (target != null && target.isAlive())
         {

@@ -145,7 +145,22 @@ public class SpiderChargeGoal extends Goal
 
     private boolean needsEscape()
     {
-        return this.escapeTicks > 0 || this.mob.isInLava() || this.mob.isOnFire() || this.standingInFire();
+        return this.escapeTicks > 0 || needsEscape(this.mob);
+    }
+
+    /**
+     * @return {@code true} while the mob stands in fire or lava; also used by the idle goal so both
+     * goals never fight over the same mob
+     */
+    public static boolean needsEscape(Mob mob)
+    {
+        if (mob.isInLava() || mob.isOnFire())
+        {
+            return true;
+        }
+        BlockPos pos = mob.blockPosition();
+        return isHazardBlock(mob.level().getBlockState(pos))
+                || isHazardBlock(mob.level().getBlockState(pos.above()));
     }
 
     @Override
@@ -568,14 +583,19 @@ public class SpiderChargeGoal extends Goal
         return this.isHazard(pos) || this.isHazard(pos.above());
     }
 
-    /**
-     * @return {@code true} while the mob stands in fire, whatever lit it (lava, flint and steel, fire
-     * spreading from a campfire), so the escape also triggers when it is not burning yet
-     */
-    private boolean standingInFire()
+    private boolean isHazard(BlockPos pos)
     {
-        BlockPos pos = this.mob.blockPosition();
-        return this.isHazard(pos) || this.isHazard(pos.above());
+        return isHazardBlock(this.mob.level().getBlockState(pos));
+    }
+
+    private static boolean isHazardBlock(BlockState state)
+    {
+        return state.is(Blocks.LAVA)
+                || state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE)
+                || state.is(Blocks.MAGMA_BLOCK)
+                || state.is(Blocks.CAMPFIRE)
+                || state.is(Blocks.SOUL_CAMPFIRE);
     }
 
     /**
@@ -592,17 +612,6 @@ public class SpiderChargeGoal extends Goal
             return direction;
         }
         return direction.scale(PATH_WEIGHT).add(upward.normalize().scale(UP_BIAS_WEIGHT)).normalize();
-    }
-
-    private boolean isHazard(BlockPos pos)
-    {
-        BlockState state = this.mob.level().getBlockState(pos);
-        return state.is(Blocks.LAVA)
-                || state.is(Blocks.FIRE)
-                || state.is(Blocks.SOUL_FIRE)
-                || state.is(Blocks.MAGMA_BLOCK)
-                || state.is(Blocks.CAMPFIRE)
-                || state.is(Blocks.SOUL_CAMPFIRE);
     }
 
     private static Vec3 rotateAround(Vec3 vector, Vec3 axis, double radians)
