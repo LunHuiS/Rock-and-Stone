@@ -13,7 +13,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -65,18 +64,18 @@ public class SpiderChargeGoal extends Goal
     /** Ticks the ceiling bias stays active after the route was chosen. */
     private static final int CEILING_BIAS_TICKS = 120;
 
-    /** Points along the movement path that are checked against the hazards. */
-    private static final double[] PATH_SAMPLES = {0.6D, 1.2D, 1.8D};
+    /** Distance the mob keeps from fire and lava. */
+    private static final double MIN_CLEARANCE = 4.0D;
 
-    /** Blocks of margin kept around every lava block. */
-    private static final int HAZARD_MARGIN = 1;
+    /** Look-ahead used to score how clear a direction is. */
+    private static final double HAZARD_PROBE = 1.5D;
 
     /** Radius and height of the hazard scan around the mob. */
-    private static final int HAZARD_SCAN_RADIUS = 3;
-    private static final int HAZARD_SCAN_HEIGHT = 2;
+    private static final int HAZARD_SCAN_RADIUS = 6;
+    private static final int HAZARD_SCAN_HEIGHT = 3;
 
     /** The hazard scan is cached for this many ticks. */
-    private static final int HAZARD_REFRESH_TICKS = 4;
+    private static final int HAZARD_REFRESH_TICKS = 5;
 
     /** Weight of the direction toward the target when the upward bias is applied. */
     private static final double PATH_WEIGHT = 2.0D;
@@ -84,14 +83,13 @@ public class SpiderChargeGoal extends Goal
     /** Weight of the upward direction of the surface, so climbing is preferred at a ratio of 2:1. */
     private static final double UP_BIAS_WEIGHT = 1.0D;
 
-    /** Range in which lava pushes the mob away. */
-    private static final double REPULSION_RANGE = 4.0D;
-
-    /** Speed of the physical push away from lava. */
-    private static final double HAZARD_PUSH_SPEED = 0.15D;
+    /** Speed of the push that keeps the mob out of the danger zone. */
+    private static final double HAZARD_PUSH_SPEED = 0.2D;
 
     /** Angles that are tried when the intended direction leads into fire or lava. */
-    private static final double[] AVOID_ANGLES = {45.0D, -45.0D, 90.0D, -90.0D, 135.0D, -135.0D};
+    private static final double[] AVOID_ANGLES = {
+            30.0D, -30.0D, 45.0D, -45.0D, 60.0D, -60.0D, 90.0D, -90.0D, 120.0D, -120.0D, 150.0D, -150.0D
+    };
 
     /** Water physics multiplies the movement by 0.8 per tick, so the speed is scaled up inversely. */
     private static final double WATER_SPEED_COMPENSATION = 1.25D;
@@ -109,9 +107,8 @@ public class SpiderChargeGoal extends Goal
     private int stallTicks;
     private double lastDistanceSqr = Double.MAX_VALUE;
     private int ceilingBias;
-    private List<BlockPos> nearbyHazards = List.of();
+    private List<BlockPos> hazards = List.of();
     private int hazardRefresh;
-    private Vec3 hazardRepulsion = Vec3.ZERO;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -388,50 +385,81 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
-     * Steers the mob around fire and lava: if the intended direction leads into a hazard, the
-     * neighbouring directions are tried until a safe one is found. If everything around is deadly,
-     * the mob stops instead of walking into it.
+     * Detours around fire and lava. The mob keeps at least {@value #MIN_CLEARANCE} blocks of distance,
+     * so among all directions the one with the best clearance is picked while the direction toward
+     * the target acts as the preferred one.
      *
-     * @return the safe direction, or a zero vector when no safe direction exists
+     * @return the direction with the most clearance
      */
     private Vec3 avoidHazards(Vec3 direction, Vec3 normal)
     {
-        // Inside fire the mob must run straight out instead of hesitating in the flames.
-        if (this.nearbyHazards.isEmpty() || this.standingInFire())
+        if (this.hazards.isEmpty())
         {
             return direction;
         }
 
-        if (this.isClear(direction))
-        {
-            return direction;
-        }
-
+        Vec3 best = direction;
+        double bestClearance = this.clearance(direction);
         for (double degrees : AVOID_ANGLES)
         {
             Vec3 candidate = rotateAround(direction, normal, Math.toRadians(degrees));
-            if (this.isClear(candidate))
+            double clearance = this.clearance(candidate);
+            if (clearance > bestClearance + 0.25D)
             {
-                return candidate;
+                bestClearance = clearance;
+                best = candidate;
             }
         }
-
-        // Nothing around is better: keep going instead of standing still.
-        return direction;
+        return best;
     }
 
     /**
-     * Adds a physical push away from nearby lava, projected onto the current surface. Unlike the
-     * direction search this always moves the mob, so a spider that stands right next to lava (or in
-     * the way of a lava flow) really steps aside.
+     * @return how far the look-ahead point of the given direction stays away from the nearest hazard,
+     * capped at {@value #MIN_CLEARANCE}
+     */
+    private double clearance(Vec3 direction)
+    {
+        Vec3 probe = this.mob.position().add(direction.scale(HAZARD_PROBE));
+        double clearance = MIN_CLEARANCE;
+        for (BlockPos hazard : this.hazards)
+        {
+            double distance = probe.distanceTo(Vec3.atCenterOf(hazard));
+            if (distance < clearance)
+            {
+                clearance = distance;
+            }
+        }
+        return clearance;
+    }
+
+    /**
+     * Pushes the mob out of the danger zone, projected onto the current surface, so it also moves away
+     * when it already stands closer than {@value #MIN_CLEARANCE} blocks to fire or lava.
      */
     private Vec3 hazardPush(Vec3 normal)
     {
-        if (this.hazardRepulsion.lengthSqr() < 1.0E-6D)
+        if (this.hazards.isEmpty())
         {
             return Vec3.ZERO;
         }
-        Vec3 tangent = this.hazardRepulsion.subtract(normal.scale(this.hazardRepulsion.dot(normal)));
+
+        Vec3 center = this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D);
+        Vec3 push = Vec3.ZERO;
+        for (BlockPos hazard : this.hazards)
+        {
+            Vec3 away = center.subtract(Vec3.atCenterOf(hazard));
+            double distance = away.length();
+            if (distance > 1.0E-3D && distance < MIN_CLEARANCE)
+            {
+                push = push.add(away.scale((MIN_CLEARANCE - distance) / distance));
+            }
+        }
+        if (push.lengthSqr() < 1.0E-6D)
+        {
+            return Vec3.ZERO;
+        }
+
+        Vec3 tangent = push.normalize().subtract(normal.scale(push.normalize().dot(normal)));
         if (tangent.lengthSqr() < 1.0E-4D)
         {
             return Vec3.ZERO;
@@ -456,33 +484,6 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
-     * The mob deliberately keeps a margin around lava, so it starts to steer away while the hazard is
-     * still a few blocks ahead instead of reacting on the last tick.
-     */
-    private boolean isClear(Vec3 direction)
-    {
-        if (this.nearbyHazards.isEmpty())
-        {
-            return true;
-        }
-
-        for (double step : PATH_SAMPLES)
-        {
-            BlockPos pos = BlockPos.containing(this.mob.position().add(direction.scale(step)));
-            for (BlockPos hazard : this.nearbyHazards)
-            {
-                if (Math.abs(pos.getX() - hazard.getX()) <= HAZARD_MARGIN
-                        && Math.abs(pos.getY() - hazard.getY()) <= HAZARD_MARGIN
-                        && Math.abs(pos.getZ() - hazard.getZ()) <= HAZARD_MARGIN)
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    /**
      * Refreshes the hazards around the mob. Cached because the scan is only needed every few ticks.
      */
     private void refreshHazards()
@@ -493,7 +494,7 @@ public class SpiderChargeGoal extends Goal
         }
         this.hazardRefresh = HAZARD_REFRESH_TICKS;
 
-        List<BlockPos> hazards = new ArrayList<>();
+        List<BlockPos> found = new ArrayList<>();
         BlockPos center = this.mob.blockPosition();
         for (int dx = -HAZARD_SCAN_RADIUS; dx <= HAZARD_SCAN_RADIUS; dx++)
         {
@@ -502,48 +503,14 @@ public class SpiderChargeGoal extends Goal
                 for (int dz = -HAZARD_SCAN_RADIUS; dz <= HAZARD_SCAN_RADIUS; dz++)
                 {
                     BlockPos pos = center.offset(dx, dy, dz);
-                    if (this.isHazard(pos) || this.isFlowingLava(pos))
+                    if (this.isHazard(pos))
                     {
-                        hazards.add(pos);
+                        found.add(pos);
                     }
                 }
             }
         }
-        this.nearbyHazards = hazards;
-
-        Vec3 mobCenter = this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D);
-        Vec3 repulsion = Vec3.ZERO;
-        for (BlockPos hazard : hazards)
-        {
-            Vec3 away = mobCenter.subtract(Vec3.atCenterOf(hazard));
-            double distance = away.length();
-            if (distance > 0.01D && distance < REPULSION_RANGE)
-            {
-                repulsion = repulsion.add(away.scale(1.0D / (distance * distance)));
-            }
-        }
-        this.hazardRepulsion = repulsion.lengthSqr() < 1.0E-6D ? Vec3.ZERO : repulsion.normalize();
-    }
-
-    /**
-     * @return {@code true} while the mob stands in fire; the avoidance is skipped then, so the mob
-     * runs straight out instead of hesitating in the flames
-     */
-    private boolean standingInFire()
-    {
-        BlockPos pos = this.mob.blockPosition();
-        return this.isFire(this.mob.level().getBlockState(pos))
-                || this.isFire(this.mob.level().getBlockState(pos.above()));
-    }
-
-    private boolean isFire(BlockState state)
-    {
-        return state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE);
-    }
-
-    private boolean isFlowingLava(BlockPos pos)
-    {
-        return this.mob.level().getFluidState(pos).getType().isSame(Fluids.FLOWING_LAVA);
+        this.hazards = found;
     }
 
     private boolean isHazard(BlockPos pos)
