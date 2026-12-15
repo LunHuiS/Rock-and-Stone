@@ -5,6 +5,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.phys.AABB;
@@ -13,15 +14,13 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Surface climbing pursuit AI of vanilla spiders and cave spiders.
  * <p>
- * Instead of trusting the vanilla path finder the mob is moved directly: every tick the surface it
+ * The mob is moved directly instead of trusting the vanilla path finder: every tick the surface it
  * touches (floor, wall or ceiling) is detected through the collision shapes of its hitbox, the
  * movement direction is flattened onto that surface and a small adhesion is applied along the surface
- * normal. The belly therefore always stays glued to the blocks - the mob walks up walls and across
- * ceilings just like on a floor and cannot slide off on its own. Gravity is only restored when no
- * surface is touched at all (the mob then falls until it lands again).
- * <p>
- * The target is chased in a straight line over the connected block surface; when the mob is close
- * enough the goal releases the MOVE / LOOK flags so that the vanilla melee goal takes over.
+ * normal. A grip lock additionally snaps the mob back onto the surface, so it cannot drift off while
+ * climbing, cannot be pushed off by other entities and can hang below ceilings or overhangs.
+ * Gravity is only restored when the mob releases the surface on purpose (dropping onto the target) or
+ * when no surface is reachable any more.
  */
 public class SpiderChargeGoal extends Goal
 {
@@ -34,8 +33,17 @@ public class SpiderChargeGoal extends Goal
     /** Speed of the adhesion that presses the mob onto the surface. */
     private static final double ADHESION_SPEED = 0.09D;
 
-    /** If the target is this far below, the mob lets go of the surface and falls. */
+    /** If the target is this far below, the mob lets go of the surface and falls onto it. */
     private static final double RELEASE_DEPTH = 1.5D;
+
+    /** The mob only drops when the target is at most this far away horizontally. */
+    private static final double RELEASE_HORIZONTAL_SQR = 4.0D;
+
+    /** The grip lock pulls the mob back onto its surface inside this range. */
+    private static final double SNAP_RANGE = 0.4D;
+
+    /** Step size of the grip lock. */
+    private static final double SNAP_STEP = 0.08D;
 
     /** Hysteresis that keeps the current surface at corners. */
     private static final double SURFACE_HYSTERESIS = 0.25D;
@@ -46,8 +54,7 @@ public class SpiderChargeGoal extends Goal
 
     private final Mob mob;
     private final double speedModifier;
-    private Vec3 currentNormal;
-    private int recalcTimer;
+    private Direction grip;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -76,8 +83,7 @@ public class SpiderChargeGoal extends Goal
     @Override
     public void start()
     {
-        this.recalcTimer = 0;
-        this.currentNormal = null;
+        this.grip = null;
         this.mob.getNavigation().stop();
     }
 
@@ -85,10 +91,11 @@ public class SpiderChargeGoal extends Goal
     public void stop()
     {
         // Never leave a floating mob behind, unless it is still glued to a surface.
-        if (!this.touchingBlock())
+        if (!this.touchingAnyBlock())
         {
             this.mob.setNoGravity(false);
         }
+        this.grip = null;
     }
 
     @Override
@@ -101,29 +108,36 @@ public class SpiderChargeGoal extends Goal
         }
 
         this.mob.getNavigation().stop();
+        // Keep the vanilla move control quiet: its forward push would drag the mob off the surface.
+        this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
+
+        this.snapToGrip();
 
         Vec3 toTarget = target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D)
                 .subtract(this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D));
 
-        // Target clearly below the current surface: let go and fall onto it.
-        if (toTarget.y < -RELEASE_DEPTH)
+        Direction surface = this.findSurface(toTarget);
+        if (surface == null)
         {
+            // Nothing to hold on to: fall back to gravity.
+            this.mob.setNoGravity(false);
+            this.grip = null;
+            return;
+        }
+        this.grip = surface;
+
+        Vec3 normal = Vec3.atLowerCornerOf(surface.getNormal());
+        double horizontalSqr = toTarget.x * toTarget.x + toTarget.z * toTarget.z;
+        if (toTarget.y < -RELEASE_DEPTH && horizontalSqr < RELEASE_HORIZONTAL_SQR)
+        {
+            // The target is right below: let go and drop onto it.
             this.mob.setNoGravity(false);
             return;
         }
 
-        Vec3 normal = this.findSurfaceNormal(toTarget);
-        if (normal == null)
-        {
-            // Nothing to hold on to, fall back to gravity.
-            this.mob.setNoGravity(false);
-            this.currentNormal = null;
-            return;
-        }
-        this.currentNormal = normal;
+        this.mob.setNoGravity(true);
 
         // Treat the touched surface as the floor: move along it, never away from it.
-        this.mob.setNoGravity(true);
         Vec3 tangent = toTarget.subtract(normal.scale(toTarget.dot(normal)));
         if (tangent.lengthSqr() < 1.0E-6D)
         {
@@ -149,13 +163,31 @@ public class SpiderChargeGoal extends Goal
             this.mob.yBodyRot = yaw;
         }
         this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+    }
 
-        if (--this.recalcTimer <= 0)
+    /**
+     * Grip lock: while the surface the mob clings to is still there, pull it back onto that surface.
+     * A mob that was pushed off by another entity or that lost contact at an edge therefore keeps
+     * hanging instead of falling.
+     */
+    private void snapToGrip()
+    {
+        if (this.grip == null || this.touching(this.grip, CONTACT_OFFSET))
         {
-            this.recalcTimer = 20;
-            // Keep the vanilla path alive for the moments the mob is not stuck to a surface.
-            this.mob.getNavigation().moveTo(target, this.speedModifier);
+            return;
         }
+
+        for (double offset = CONTACT_OFFSET; offset <= SNAP_RANGE; offset += SNAP_STEP)
+        {
+            if (this.touching(this.grip, offset))
+            {
+                this.mob.move(MoverType.SELF, Vec3.atLowerCornerOf(this.grip.getNormal()).scale(SNAP_STEP));
+                return;
+            }
+        }
+
+        // The surface ended here, the mob has to find a new one or fall.
+        this.grip = null;
     }
 
     /**
@@ -163,37 +195,37 @@ public class SpiderChargeGoal extends Goal
      * which makes the mob climb a wall as soon as it touches one, while the current surface is kept
      * at corners through a small hysteresis.
      */
-    private Vec3 findSurfaceNormal(Vec3 toTarget)
+    private Direction findSurface(Vec3 toTarget)
     {
-        Vec3 best = null;
+        Direction best = null;
         double bestScore = -Double.MAX_VALUE;
+        Vec3 normalize = toTarget.lengthSqr() < 1.0E-6D ? Vec3.ZERO : toTarget.normalize();
 
         for (Direction direction : PROBE_ORDER)
         {
-            if (!this.touching(direction))
+            if (!this.touching(direction, CONTACT_OFFSET))
             {
                 continue;
             }
-            Vec3 normal = Vec3.atLowerCornerOf(direction.getNormal());
-            double score = toTarget.normalize().dot(normal);
-            if (this.currentNormal != null && this.currentNormal.equals(normal))
+            double score = normalize.dot(Vec3.atLowerCornerOf(direction.getNormal()));
+            if (direction == this.grip)
             {
                 score += SURFACE_HYSTERESIS;
             }
             if (score > bestScore)
             {
                 bestScore = score;
-                best = normal;
+                best = direction;
             }
         }
         return best;
     }
 
-    private boolean touchingBlock()
+    private boolean touchingAnyBlock()
     {
         for (Direction direction : PROBE_ORDER)
         {
-            if (this.touching(direction))
+            if (this.touching(direction, CONTACT_OFFSET))
             {
                 return true;
             }
@@ -201,12 +233,12 @@ public class SpiderChargeGoal extends Goal
         return false;
     }
 
-    private boolean touching(Direction direction)
+    private boolean touching(Direction direction, double offset)
     {
         AABB probe = this.mob.getBoundingBox().move(
-                direction.getStepX() * CONTACT_OFFSET,
-                direction.getStepY() * CONTACT_OFFSET,
-                direction.getStepZ() * CONTACT_OFFSET);
+                direction.getStepX() * offset,
+                direction.getStepY() * offset,
+                direction.getStepZ() * offset);
         return this.mob.level().getBlockCollisions(this.mob, probe).iterator().hasNext();
     }
 }
