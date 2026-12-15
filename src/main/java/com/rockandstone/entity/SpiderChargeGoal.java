@@ -225,7 +225,7 @@ public class SpiderChargeGoal extends Goal
         }
 
         Vec3 direction;
-        if (this.mob.isInLava() || this.mob.isOnFire())
+        if (this.mob.isInLava() || this.mob.isOnFire() || this.standingInFire())
         {
             // Escaping fire or lava is more important than chasing the player.
             Vec3 escape = this.escapeDirection(normal);
@@ -478,6 +478,16 @@ public class SpiderChargeGoal extends Goal
     private boolean isHazardAt(Vec3 position)
     {
         BlockPos pos = BlockPos.containing(position);
+        return this.isHazard(pos) || this.isHazard(pos.above());
+    }
+
+    /**
+     * @return {@code true} while the mob stands in fire, whatever lit it (lava, flint and steel, fire
+     * spreading from a campfire), so the escape also triggers when it is not burning yet
+     */
+    private boolean standingInFire()
+    {
+        BlockPos pos = this.mob.blockPosition();
         return this.isHazard(pos) || this.isHazard(pos.above());
     }
 
