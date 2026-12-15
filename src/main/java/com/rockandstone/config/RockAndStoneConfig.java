@@ -53,6 +53,7 @@ public final class RockAndStoneConfig
     public static final ForgeConfigSpec.IntValue WAVE_INTERVAL_SECONDS;
     public static final ForgeConfigSpec.IntValue WAVE_CLEAR_THRESHOLD_PERCENT;
     public static final ForgeConfigSpec.IntValue WAVE_INTERVAL_SHORTEN_PERCENT;
+    public static final ForgeConfigSpec.IntValue FINAL_WAVE_TIMEOUT_SECONDS;
 
     // [commands]
     public static final ForgeConfigSpec.IntValue PERMISSION_LEVEL;
@@ -173,6 +174,9 @@ public final class RockAndStoneConfig
         WAVE_INTERVAL_SHORTEN_PERCENT = builder
                 .comment("Shortened interval, as a percentage of the normal interval.")
                 .defineInRange("waveIntervalShortenPercent", 20, 1, 100);
+        FINAL_WAVE_TIMEOUT_SECONDS = builder
+                .comment("The swarm ends this many seconds after the final wave started, even when creatures are still alive.")
+                .defineInRange("finalWaveTimeoutSeconds", 180, 1, 3600);
         builder.pop();
 
         builder.comment("Commands").push("commands");

@@ -214,7 +214,6 @@ public final class SwarmSpawner
 
         spider.moveTo(spawn.position.x, spawn.position.y, spawn.position.z,
                 level.getRandom().nextFloat() * 360.0F, 0.0F);
-        spider.setPersistenceRequired();
         spider.addTag(SwarmManager.SWARM_TAG);
         level.addFreshEntity(spider);
     }

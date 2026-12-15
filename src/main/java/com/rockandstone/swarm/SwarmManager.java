@@ -63,6 +63,7 @@ public final class SwarmManager
     private int currentWave;
     private int totalWaves;
     private int waveAliveAtStart;
+    private int finalWaveStartTick;
     @Nullable
     private ResourceKey<Level> levelKey;
     private Vec3 center = Vec3.ZERO;
@@ -309,7 +310,7 @@ public final class SwarmManager
                 }
                 break;
             case WAITING_CLEAR:
-                if (this.aliveCount(level) <= 0)
+                if (this.aliveCount(level) <= 0 || --this.stateTimer <= 0)
                 {
                     this.finishSwarm();
                 }
@@ -390,6 +391,7 @@ public final class SwarmManager
         {
             // The cooldown starts when the "almost done" announcement is played.
             this.lastSwarmEndTick = this.server.getTickCount();
+            this.finalWaveStartTick = this.server.getTickCount();
             SwarmBroadcast.send(level, SwarmBroadcast.finalWave());
         }
 
@@ -408,8 +410,10 @@ public final class SwarmManager
         this.waveAliveAtStart = this.aliveCount(level);
         if (this.currentWave >= this.totalWaves)
         {
+            // The event ends at the latest this long after the final wave started, survivors included.
+            long elapsed = this.server.getTickCount() - this.finalWaveStartTick;
             this.state = State.WAITING_CLEAR;
-            this.stateTimer = 0;
+            this.stateTimer = (int) Math.max(1L, finalWaveTimeoutTicks() - elapsed);
             return;
         }
         this.state = State.WAVE_INTERVAL;
@@ -442,6 +446,7 @@ public final class SwarmManager
         this.currentWave = 0;
         this.totalWaves = this.randomBetween(RockAndStoneConfig.WAVES_MIN.get(), RockAndStoneConfig.WAVES_MAX.get());
         this.waveAliveAtStart = 0;
+        this.finalWaveStartTick = 0;
         this.levelKey = level.dimension();
         this.center = center;
         this.anchor = anchorId;
@@ -650,6 +655,11 @@ public final class SwarmManager
     private static int waveIntervalTicks()
     {
         return RockAndStoneConfig.WAVE_INTERVAL_SECONDS.get() * TICKS_PER_SECOND;
+    }
+
+    private static int finalWaveTimeoutTicks()
+    {
+        return RockAndStoneConfig.FINAL_WAVE_TIMEOUT_SECONDS.get() * TICKS_PER_SECOND;
     }
 
     private enum State

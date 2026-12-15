@@ -106,6 +106,8 @@
 | 波间隔 | 20 秒（从上一波生成完成起算） |
 | 加速 | 本波剩余存活 < 初始 25%（且至少剩 1 只）→ 间隔缩为 20%（4 秒） |
 | 结束播报 | 最后一波开始时触发 |
+| 强制结束 | 最后一波开始后 180 秒（`finalWaveTimeoutSeconds`）虫潮直接结束，存活个体不再计入事件 |
+| 个体存续 | 虫潮蜘蛛**不设** persistent，事件结束后可自然消失 |
 
 ---
 
@@ -143,6 +145,7 @@
 | 注入方式 | `EntityJoinLevelEvent` 动态注入 ChargeGoal（不用 Mixin） |
 | 优先级 | ChargeGoal 设最高（priority 0），远距时压制原版近战 Goal |
 | 仇恨范围 | `Attributes.FOLLOW_RANGE` 提升至 120 格（原版个体同样生效），避免远距离丢失目标 |
+| 感应 AI | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`：120 格内玩家隔墙也能被发现，不受光照 / 昼夜 / 虫潮状态影响，始终优先锁定最近玩家 |
 | 摔落免疫 | 两种原版蜘蛛免疫摔落伤害（虫潮常在洞顶生成） |
 | 虫潮蜘蛛 | 同样具备该 AI；打标签 `rockandstone_swarm` 用于统计；设 persistent 不自然消失 |
 
@@ -218,6 +221,7 @@ wavesMax = 4
 waveIntervalSeconds = 20
 waveClearThresholdPercent = 25
 waveIntervalShortenPercent = 20
+finalWaveTimeoutSeconds = 180
 
 [commands]
 permissionLevel = 2
