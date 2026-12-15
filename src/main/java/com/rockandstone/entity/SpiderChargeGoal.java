@@ -9,6 +9,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -59,6 +61,12 @@ public class SpiderChargeGoal extends Goal
 
     /** Ticks the ceiling bias stays active after the route was chosen. */
     private static final int CEILING_BIAS_TICKS = 120;
+
+    /** How far ahead the mob looks for fire and lava. */
+    private static final double HAZARD_LOOKAHEAD = 0.9D;
+
+    /** Angles that are tried when the intended direction leads into fire or lava. */
+    private static final double[] AVOID_ANGLES = {45.0D, -45.0D, 90.0D, -90.0D, 135.0D, -135.0D};
 
     /** Hysteresis that keeps the current surface at corners. */
     private static final double SURFACE_HYSTERESIS = 0.25D;
@@ -191,6 +199,16 @@ public class SpiderChargeGoal extends Goal
             direction = new Vec3(0.0D, 1.0D, 0.0D);
             this.ceilingBias = CEILING_BIAS_TICKS;
         }
+        direction = this.avoidHazards(direction, normal);
+        if (direction.lengthSqr() < 1.0E-6D)
+        {
+            // Every direction is blocked by fire or lava, wait here instead of walking into it.
+            this.mob.setZza(0.0F);
+            this.mob.setXxa(0.0F);
+            this.mob.setSpeed(0.0F);
+            this.mob.setDeltaMovement(normal.scale(ADHESION_SPEED));
+            return;
+        }
         double speed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
 
         this.mob.setZza(0.0F);
@@ -321,6 +339,68 @@ public class SpiderChargeGoal extends Goal
             return Vec3.ZERO;
         }
         return offset.normalize().scale(EDGE_CENTER_SPEED);
+    }
+
+    /**
+     * Steers the mob around fire and lava: if the intended direction leads into a hazard, the
+     * neighbouring directions are tried until a safe one is found. If everything around is deadly,
+     * the mob stops instead of walking into it.
+     *
+     * @return the safe direction, or a zero vector when no safe direction exists
+     */
+    private Vec3 avoidHazards(Vec3 direction, Vec3 normal)
+    {
+        if (this.isSafeStep(direction))
+        {
+            return direction;
+        }
+
+        for (double degrees : AVOID_ANGLES)
+        {
+            Vec3 candidate = rotateAround(direction, normal, Math.toRadians(degrees));
+            if (this.isSafeStep(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        // Also try to back off when the mob already stands in a hazard.
+        Vec3 backwards = direction.scale(-1.0D);
+        return this.isSafeStep(backwards) ? backwards : Vec3.ZERO;
+    }
+
+    private boolean isSafeStep(Vec3 direction)
+    {
+        Vec3 center = this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D);
+        Vec3[] samples = {
+                this.mob.position().add(direction.scale(HAZARD_LOOKAHEAD)),
+                center.add(direction.scale(HAZARD_LOOKAHEAD))
+        };
+        for (Vec3 sample : samples)
+        {
+            if (this.isHazard(BlockPos.containing(sample)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isHazard(BlockPos pos)
+    {
+        BlockState state = this.mob.level().getBlockState(pos);
+        return state.is(Blocks.LAVA)
+                || state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE)
+                || state.is(Blocks.MAGMA_BLOCK)
+                || state.is(Blocks.CAMPFIRE)
+                || state.is(Blocks.SOUL_CAMPFIRE);
+    }
+
+    private static Vec3 rotateAround(Vec3 vector, Vec3 axis, double radians)
+    {
+        Vec3 perpendicular = axis.cross(vector);
+        return vector.scale(Math.cos(radians)).add(perpendicular.scale(Math.sin(radians)));
     }
 
     private boolean touchingAnyBlock()
