@@ -49,6 +49,9 @@ public class SpiderChargeGoal extends Goal
     /** Cooldown after surface mode before it may start again. */
     private static final int SURFACE_COOLDOWN_TICKS = 20;
 
+    /** Ticks without any progress before the mob starts crawling over the blocking terrain. */
+    private static final int STUCK_TICKS = 20;
+
     /** Vertical distance at which the mob starts climbing instead of crawling. */
     private static final double CLIMB_THRESHOLD = 0.8D;
 
@@ -61,6 +64,9 @@ public class SpiderChargeGoal extends Goal
     private boolean surfaceMode;
     private int surfaceTicks;
     private int surfaceCooldown;
+    private int surfaceRecalc;
+    private int stuckTicks;
+    private double lastDistanceSqr = Double.MAX_VALUE;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -100,7 +106,8 @@ public class SpiderChargeGoal extends Goal
         }
 
         // Close range: only take over when the vanilla melee goal cannot reach the player.
-        return this.mob.horizontalCollision && this.mob.getNavigation().isDone();
+        return (this.mob.horizontalCollision || (!this.mob.onGround() && this.ceilingAbove()))
+                && this.mob.getNavigation().isDone();
     }
 
     @Override
@@ -114,6 +121,8 @@ public class SpiderChargeGoal extends Goal
     public void start()
     {
         this.recalcTimer = 0;
+        this.stuckTicks = 0;
+        this.lastDistanceSqr = Double.MAX_VALUE;
         this.charge();
     }
 
@@ -142,6 +151,19 @@ public class SpiderChargeGoal extends Goal
             this.tickSurfaceMode(target);
             return;
         }
+
+        // Track the distance to the target: no progress over a short time means the mob is stuck
+        // (head bump, dead end, overhang) and has to crawl over the blocks.
+        double distanceSqr = this.mob.distanceToSqr(target);
+        if (distanceSqr < this.lastDistanceSqr - 0.25D)
+        {
+            this.stuckTicks = 0;
+        }
+        else
+        {
+            this.stuckTicks++;
+        }
+        this.lastDistanceSqr = distanceSqr;
 
         if (this.shouldEnterSurfaceMode())
         {
@@ -178,17 +200,20 @@ public class SpiderChargeGoal extends Goal
         {
             return false;
         }
-        if (this.anchored())
+        if (this.mob.horizontalCollision || (!this.mob.onGround() && this.ceilingAbove()))
         {
             return true;
         }
-        return this.mob.horizontalCollision && this.mob.getNavigation().isDone();
+        return this.stuckTicks >= STUCK_TICKS;
     }
 
     private void beginSurfaceMode()
     {
         this.surfaceMode = true;
         this.surfaceTicks = 0;
+        this.surfaceRecalc = 0;
+        this.stuckTicks = 0;
+        this.lastDistanceSqr = Double.MAX_VALUE;
         this.mob.getNavigation().stop();
     }
 
@@ -201,6 +226,8 @@ public class SpiderChargeGoal extends Goal
         this.surfaceMode = false;
         this.surfaceTicks = 0;
         this.surfaceCooldown = SURFACE_COOLDOWN_TICKS;
+        this.stuckTicks = 0;
+        this.lastDistanceSqr = Double.MAX_VALUE;
         this.mob.setNoGravity(false);
         Vec3 motion = this.mob.getDeltaMovement();
         this.mob.setDeltaMovement(motion.x, -0.1D, motion.z);
@@ -216,9 +243,7 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
-        boolean anchored = this.anchored();
-
-        if (anchored)
+        if (this.anchored())
         {
             this.mob.setNoGravity(true);
             double dy = target.getY() - this.mob.getY();
@@ -244,17 +269,22 @@ public class SpiderChargeGoal extends Goal
             this.mob.setNoGravity(false);
         }
 
+        if (--this.surfaceRecalc <= 0)
+        {
+            this.surfaceRecalc = PATH_RECALC_TICKS;
+            this.mob.getNavigation().moveTo(target, this.speedModifier);
+        }
+
         this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
-        this.mob.getNavigation().stop();
         this.mob.getMoveControl().setWantedPosition(target.getX(), this.mob.getY(), target.getZ(), this.speedModifier);
     }
 
     /**
-     * @return {@code true} while the mob touches a wall or hangs below a ceiling
+     * @return {@code true} while the mob touches a wall or a ceiling
      */
     private boolean anchored()
     {
-        return this.mob.horizontalCollision || (!this.mob.onGround() && this.ceilingAbove());
+        return this.mob.horizontalCollision || this.ceilingAbove();
     }
 
     private boolean ceilingAbove()
