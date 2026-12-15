@@ -1,10 +1,10 @@
-# ⚖️ Rock and Stone — 许可证
+# ⚖️ Rock and Stone — License
 
-本文件同时包含两部分内容：**原创代码的 MIT 许可** 和 **深岩银河 IP 声明**。请仔细阅读两部分。
+This file contains two parts: the **MIT License for original code** and the **Deep Rock Galactic IP Notice**. Please read both sections carefully.
 
 ---
 
-## 第一部分：原创代码 — MIT 许可证
+## Part 1: Original Code — MIT License
 
 Copyright (c) 2026 LunHuiS
 
@@ -26,34 +26,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-**适用范围**：本许可证仅适用于本模组的**原创代码资产**（Java 源代码、Gradle 构建脚本、配置代码等由作者原创的内容）。
+**Scope**: This license applies only to the **original code assets** of this mod
+(Java source code, Gradle build scripts, configuration code, and other original content created by the author).
 
 ---
 
-## 第二部分：Deep Rock Galactic IP 声明 — 不归入 MIT 许可
+## Part 2: Deep Rock Galactic IP Notice — Not Covered by MIT License
 
-### 知识产权归属声明
+### Intellectual Property Statement
 
-**Deep Rock Galactic（深岩银河）及其所有相关知识产权**（包括但不限于：角色、武器、音效、美术资源、概念设计、命名、UI 风格、游戏机制灵感等）**归 Ghost Ship Games 所有**。
+**Deep Rock Galactic and all related intellectual property** (including but not limited to characters, weapons, audio, art assets, concept designs, naming, UI style, gameplay inspirations, etc.) **belong to Ghost Ship Games**.
 
-本模组中任何与 Deep Rock Galactic 相关的引用、致敬或改编，均**不纳入上述 MIT 许可证的适用范围**。
+Any reference, homage, or adaptation related to Deep Rock Galactic in this mod is **not covered by the MIT License** described above.
 
-### 使用授权说明
+### Usage Authorization
 
-- ✅ 本模组在获得 Ghost Ship Games 非商业许可的前提下开发
-- ✅ 本模组**完全免费**，不用于任何商业用途（包括但不限于付费下载、内置广告、付费解锁功能等）
-- ❌ 未经 Ghost Ship Games 明确授权，不得将本模组或其中任何与 Deep Rock Galactic 相关的内容用于商业目的
+- ✅ This mod is developed under a non-commercial license from Ghost Ship Games
+- ✅ This mod is **completely free** and will not be used for any commercial purpose (including but not limited to paid downloads, in-game advertisements, paid feature unlocks, etc.)
+- ❌ Without explicit authorization from Ghost Ship Games, this mod or any Deep Rock Galactic-related content within it may not be used for commercial purposes
 
-### 官方署名
+### Official Attribution
 
 - **Deep Rock Galactic** — Ghost Ship Games
-- 🌐 官网：https://ghostship.dk/
-- 🎮 Steam 商店：https://store.steampowered.com/app/548430/
+- 🌐 Website: https://ghostship.dk/
+- 🎮 Steam Store: https://store.steampowered.com/app/548430/
 
 ---
 
-## 关于本模组作者
+## About the Author
 
 - 👤 **LunHuiS**
-- 📺 B 站主页：https://space.bilibili.com/86119903
-- 🐙 GitHub：https://github.com/LunHuiS
+- 📺 Bilibili: https://space.bilibili.com/86119903
+- 🐙 GitHub: https://github.com/LunHuiS
