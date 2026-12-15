@@ -78,6 +78,12 @@ public class SpiderChargeGoal extends Goal
     /** The hazard scan is cached for this many ticks. */
     private static final int HAZARD_REFRESH_TICKS = 4;
 
+    /** Weight of the direction toward the target when the upward bias is applied. */
+    private static final double PATH_WEIGHT = 2.0D;
+
+    /** Weight of the upward direction of the surface, so climbing is preferred at a ratio of 2:1. */
+    private static final double UP_BIAS_WEIGHT = 1.0D;
+
     /** Angles that are tried when the intended direction leads into fire or lava. */
     private static final double[] AVOID_ANGLES = {45.0D, -45.0D, 90.0D, -90.0D, 135.0D, -135.0D};
 
@@ -223,6 +229,7 @@ public class SpiderChargeGoal extends Goal
             direction = new Vec3(0.0D, 1.0D, 0.0D);
             this.ceilingBias = CEILING_BIAS_TICKS;
         }
+        direction = this.applyUpwardBias(direction, normal);
         this.refreshHazards();
         direction = this.avoidHazards(direction, normal);
         if (direction.lengthSqr() < 1.0E-6D)
@@ -403,6 +410,22 @@ public class SpiderChargeGoal extends Goal
 
         // Nothing around is better: keep going instead of standing still.
         return direction;
+    }
+
+    /**
+     * Bias towards climbing: the direction toward the target is weighted {@value #PATH_WEIGHT}, the
+     * upward direction of the surface {@value #UP_BIAS_WEIGHT}, so the mob prefers the higher route at
+     * a ratio of 2:1 while still heading for the player.
+     */
+    private Vec3 applyUpwardBias(Vec3 direction, Vec3 normal)
+    {
+        Vec3 up = new Vec3(0.0D, 1.0D, 0.0D);
+        Vec3 upward = up.subtract(normal.scale(up.dot(normal)));
+        if (upward.lengthSqr() < 1.0E-4D)
+        {
+            return direction;
+        }
+        return direction.scale(PATH_WEIGHT).add(upward.normalize().scale(UP_BIAS_WEIGHT)).normalize();
     }
 
     /**
