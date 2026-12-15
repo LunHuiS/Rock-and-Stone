@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import com.rockandstone.command.DeepRockCommand;
 import com.rockandstone.config.RockAndStoneConfig;
 import com.rockandstone.event.NaturalSpawnHandler;
+import com.rockandstone.event.SpiderCollisionHandler;
 import com.rockandstone.event.SpiderTraitHandler;
 import com.rockandstone.network.SwarmNetwork;
 import com.rockandstone.swarm.SwarmManager;
@@ -34,6 +35,7 @@ public class RockAndStoneMod
         SwarmNetwork.register();
 
         MinecraftForge.EVENT_BUS.register(SpiderTraitHandler.class);
+        MinecraftForge.EVENT_BUS.register(SpiderCollisionHandler.class);
         MinecraftForge.EVENT_BUS.register(NaturalSpawnHandler.class);
         MinecraftForge.EVENT_BUS.register(SwarmManager.class);
         MinecraftForge.EVENT_BUS.register(DeepRockCommand.class);

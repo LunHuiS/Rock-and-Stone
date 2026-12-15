@@ -1,6 +1,7 @@
 package com.rockandstone.entity;
 
 import java.util.EnumSet;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -40,6 +41,12 @@ public class SpiderChargeGoal extends Goal
 
     /** Step size of the grip lock. */
     private static final double SNAP_STEP = 0.08D;
+
+    /** Sideways speed that pulls the mob towards the middle of its supporting block near edges. */
+    private static final double EDGE_CENTER_SPEED = 0.05D;
+
+    /** The mob counts as off-centre once it is this far away from the centre of its block. */
+    private static final double EDGE_CENTER_THRESHOLD_SQR = 0.09D;
 
     /** Hysteresis that keeps the current surface at corners. */
     private static final double SURFACE_HYSTERESIS = 0.25D;
@@ -150,7 +157,9 @@ public class SpiderChargeGoal extends Goal
         this.mob.setZza(0.0F);
         this.mob.setXxa(0.0F);
         this.mob.setSpeed(0.0F);
-        this.mob.setDeltaMovement(direction.scale(speed).add(normal.scale(ADHESION_SPEED)));
+        this.mob.setDeltaMovement(direction.scale(speed)
+                .add(normal.scale(ADHESION_SPEED))
+                .add(this.edgeCentering(normal)));
 
         if (direction.x != 0.0D || direction.z != 0.0D)
         {
@@ -215,6 +224,33 @@ public class SpiderChargeGoal extends Goal
             }
         }
         return best;
+    }
+
+    /**
+     * Keeps the mob near the middle of the block it climbs on when the surface ends next to it.
+     * Without this, a spider that clings to the last block of a wall face hangs at the border and
+     * drops off; with it, the mob moves towards the centre of its supporting block instead.
+     */
+    private Vec3 edgeCentering(Vec3 normal)
+    {
+        Vec3 center = this.mob.getBoundingBox().getCenter();
+        BlockPos support = BlockPos.containing(center.add(normal.scale(SurfaceProbe.CONTACT_OFFSET + 0.04D)));
+        Vec3 offset = Vec3.atCenterOf(support).subtract(center);
+        offset = offset.subtract(normal.scale(offset.dot(normal)));
+        if (offset.lengthSqr() < EDGE_CENTER_THRESHOLD_SQR)
+        {
+            return Vec3.ZERO;
+        }
+
+        Direction side = Math.abs(offset.x) > Math.abs(offset.z)
+                ? (offset.x > 0.0D ? Direction.EAST : Direction.WEST)
+                : (offset.z > 0.0D ? Direction.SOUTH : Direction.NORTH);
+        if (!this.mob.level().getBlockState(support.relative(side)).isAir())
+        {
+            // The surface continues, no need to move away from the border.
+            return Vec3.ZERO;
+        }
+        return offset.normalize().scale(EDGE_CENTER_SPEED);
     }
 
     private boolean touchingAnyBlock()
