@@ -4,6 +4,7 @@ import java.util.EnumSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
@@ -88,6 +89,10 @@ public class SpiderChargeGoal extends Goal
     private static final int SAFE_SEARCH_RADIUS = 8;
     private static final int SAFE_SEARCH_HEIGHT = 2;
 
+    /** Range and height searched for water to put the burning mob out. */
+    private static final int WATER_SEARCH_RADIUS = 32;
+    private static final int WATER_SEARCH_HEIGHT = 4;
+
     /** Lava halves the horizontal movement every tick, so the escape speed is scaled up inversely. */
     private static final double LAVA_SPEED_COMPENSATION = 2.0D;
 
@@ -120,6 +125,8 @@ public class SpiderChargeGoal extends Goal
     private int ceilingBias;
     private int escapeTicks;
     private BlockPos escapeTarget;
+    private BlockPos waterTarget;
+    private boolean waterSearched;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -186,6 +193,8 @@ public class SpiderChargeGoal extends Goal
         this.lastDistanceSqr = Double.MAX_VALUE;
         this.ceilingBias = 0;
         this.escapeTarget = null;
+        this.waterTarget = null;
+        this.waterSearched = false;
         this.mob.getNavigation().stop();
     }
 
@@ -470,6 +479,8 @@ public class SpiderChargeGoal extends Goal
         {
             // Out of the fire, now increase the distance to every hazard.
             this.escapeTarget = null;
+            this.waterTarget = null;
+            this.waterSearched = false;
             Vec3 away = this.awayFromHazards(normal);
             if (away != null)
             {
@@ -480,6 +491,25 @@ public class SpiderChargeGoal extends Goal
                 this.mob.setNoGravity(false);
             }
             return false;
+        }
+
+        // Burning spiders prefer the nearest water, it puts them out on arrival.
+        if (this.mob.isOnFire() || this.mob.isInLava())
+        {
+            if (!this.waterSearched)
+            {
+                this.waterSearched = true;
+                BlockPos water = this.findNearestWater();
+                this.waterTarget = water != null && this.canReach(water) ? water : null;
+            }
+            if (this.waterTarget != null)
+            {
+                Vec3 toWater = this.directionTo(this.waterTarget, normal);
+                if (toWater != null)
+                {
+                    return this.moveAlong(toWater, normal);
+                }
+            }
         }
 
         if (this.escapeTarget == null)
@@ -563,6 +593,61 @@ public class SpiderChargeGoal extends Goal
         Vec3 away = this.mob.position().subtract(Vec3.atCenterOf(nearest));
         Vec3 tangent = away.subtract(normal.scale(away.dot(normal)));
         return tangent.lengthSqr() < 1.0E-4D ? null : tangent.normalize();
+    }
+
+    /**
+     * @return the nearest water block within {@value #WATER_SEARCH_RADIUS} blocks, or {@code null}
+     */
+    private BlockPos findNearestWater()
+    {
+        BlockPos center = this.mob.blockPosition();
+        BlockPos best = null;
+        double bestSqr = Double.MAX_VALUE;
+        for (int dx = -WATER_SEARCH_RADIUS; dx <= WATER_SEARCH_RADIUS; dx++)
+        {
+            for (int dz = -WATER_SEARCH_RADIUS; dz <= WATER_SEARCH_RADIUS; dz++)
+            {
+                if (dx * dx + dz * dz > WATER_SEARCH_RADIUS * WATER_SEARCH_RADIUS)
+                {
+                    continue;
+                }
+                for (int dy = -WATER_SEARCH_HEIGHT; dy <= WATER_SEARCH_HEIGHT; dy++)
+                {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!this.mob.level().getFluidState(pos).is(FluidTags.WATER))
+                    {
+                        continue;
+                    }
+                    double sqr = center.distSqr(pos);
+                    if (sqr < bestSqr)
+                    {
+                        bestSqr = sqr;
+                        best = pos;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Cheap line of sight test: the straight path to the target must not run through solid blocks.
+     */
+    private boolean canReach(BlockPos target)
+    {
+        Vec3 from = this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D);
+        Vec3 delta = Vec3.atCenterOf(target).subtract(from);
+        int steps = (int) Math.ceil(delta.length());
+        for (int i = 1; i < steps; i++)
+        {
+            BlockPos pos = BlockPos.containing(from.add(delta.scale((double) i / steps)));
+            BlockState state = this.mob.level().getBlockState(pos);
+            if (!state.getCollisionShape(this.mob.level(), pos).isEmpty() && !state.isAir())
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
