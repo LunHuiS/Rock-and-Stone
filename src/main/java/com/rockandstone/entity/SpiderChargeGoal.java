@@ -161,7 +161,13 @@ public class SpiderChargeGoal extends Goal
 
     private boolean needsEscape()
     {
-        return this.escapeTicks > 0 || needsEscape(this.mob);
+        if (this.escapeTicks > 0)
+        {
+            // Damaged by fire or lava: flee, with or without a target.
+            return true;
+        }
+        // Merely burning or standing in fire only interrupts idle spiders, a chase is kept.
+        return this.mob.getTarget() == null && needsEscape(this.mob);
     }
 
     /**
@@ -493,8 +499,8 @@ public class SpiderChargeGoal extends Goal
             return false;
         }
 
-        // Burning spiders prefer the nearest water, it puts them out on arrival.
-        if (this.mob.isOnFire() || this.mob.isInLava())
+        // Burning spiders without a target prefer the nearest water, it puts them out on arrival.
+        if (this.mob.getTarget() == null && (this.mob.isOnFire() || this.mob.isInLava()))
         {
             if (!this.waterSearched)
             {
