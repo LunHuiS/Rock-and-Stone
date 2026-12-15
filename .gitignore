@@ -1,0 +1,39 @@
+# Gradle
+.gradle/
+build/
+!gradle-wrapper.jar
+!gradle-wrapper.properties
+
+# IDE - IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# IDE - Eclipse
+.project
+.classpath
+.settings/
+
+# Minecraft Forge 开发运行目录
+run/
+run-data/
+logs/
+crash-reports/
+saves/
+schematics/
+resourcepacks/
+shaderpacks/
+
+# 生成的资源（数据生成输出）
+src/generated/
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
+
+# 临时文件
+*.tmp
+*.bak
+*.swp
