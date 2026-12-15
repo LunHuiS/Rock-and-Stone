@@ -27,10 +27,11 @@ import org.joml.Vector3f;
  * mob towards its movement direction. On walls and ceilings the model is rotated so that:
  * <ul>
  *     <li>the belly faces the touched surface,</li>
- *     <li>the head points where the mob moves, so climbing up looks like crawling up and climbing down
- *     looks like crawling down.</li>
+ *     <li>the head points exactly where the mob moves, so climbing up looks like crawling up and
+ *     climbing down looks like crawling down.</li>
  * </ul>
- * The heading is smoothed, otherwise the small differences between ticks would make the model jitter.
+ * The movement vector is smoothed in three dimensions, otherwise the small differences between ticks
+ * would make the model jitter, and losing the vertical component would make the head point sideways.
  */
 @Mod.EventBusSubscriber(modid = RockAndStoneMod.MOD_ID, value = Dist.CLIENT)
 public final class SpiderCeilingRenderHandler
@@ -41,14 +42,14 @@ public final class SpiderCeilingRenderHandler
     /** Movement below this length is treated as standing still. */
     private static final double MOVEMENT_EPSILON_SQR = 1.0E-4D;
 
-    /** Weight of a new movement direction when smoothing the heading. */
-    private static final double HEADING_SMOOTHING = 0.35D;
+    /** Weight of a new movement sample when smoothing. */
+    private static final double MOVEMENT_SMOOTHING = 0.35D;
 
     private static final Direction[] HORIZONTALS = {
             Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
     };
 
-    /** Last sampled position and smoothed heading per entity. */
+    /** Last sampled position and smoothed movement per entity. */
     private static final Map<Integer, Sample> SAMPLES = new HashMap<>();
 
     /** Entities whose pose stack was pushed, so that the matching post event pops it again. */
@@ -130,43 +131,36 @@ public final class SpiderCeilingRenderHandler
     }
 
     /**
-     * Movement of the entity during the last tick together with a smoothed heading, derived from the
-     * synced position so that no extra packet is needed.
+     * Smoothed movement of the entity during the last ticks, derived from the synced position so that
+     * no extra packet is needed. The full three dimensional vector is kept, so a mob climbing a wall
+     * keeps its upward heading instead of falling back to a horizontal one.
      */
-    private static Sample sample(Entity entity)
+    private static Vec3 movement(Entity entity)
     {
         Sample sample = SAMPLES.get(entity.getId());
         if (sample != null && sample.tick() == entity.tickCount)
         {
-            return sample;
+            return sample.motion();
         }
 
         Vec3 position = entity.position();
-        Vec3 motion = sample == null ? Vec3.ZERO : position.subtract(sample.position());
-        if (motion.lengthSqr() > 16.0D)
+        Vec3 raw = sample == null ? Vec3.ZERO : position.subtract(sample.position());
+        if (raw.lengthSqr() > 16.0D)
         {
             // Teleport or dimension change, not a movement we want to align to.
-            motion = Vec3.ZERO;
+            raw = Vec3.ZERO;
         }
 
-        Vec3 heading = sample == null ? Vec3.ZERO : sample.heading();
-        Vec3 horizontal = new Vec3(motion.x, 0.0D, motion.z);
-        if (horizontal.lengthSqr() > MOVEMENT_EPSILON_SQR)
+        Vec3 motion = sample == null ? raw : sample.motion().scale(1.0D - MOVEMENT_SMOOTHING)
+                .add(raw.scale(MOVEMENT_SMOOTHING));
+        if (motion.lengthSqr() < MOVEMENT_EPSILON_SQR && sample != null)
         {
-            if (heading.lengthSqr() < MOVEMENT_EPSILON_SQR)
-            {
-                heading = horizontal.normalize();
-            }
-            else
-            {
-                Vec3 blended = heading.scale(1.0D - HEADING_SMOOTHING).add(horizontal.normalize().scale(HEADING_SMOOTHING));
-                heading = blended.lengthSqr() < MOVEMENT_EPSILON_SQR ? heading : blended.normalize();
-            }
+            // Standing still: keep the last direction instead of snapping back.
+            motion = sample.motion();
         }
 
-        sample = new Sample(entity.tickCount, position, motion, heading);
-        SAMPLES.put(entity.getId(), sample);
-        return sample;
+        SAMPLES.put(entity.getId(), new Sample(entity.tickCount, position, motion));
+        return motion;
     }
 
     /**
@@ -180,28 +174,16 @@ public final class SpiderCeilingRenderHandler
         // away from the surface.
         Quaternionf belly = rotationFromUp(surface.negate(new Vector3f()));
 
-        Sample sample = sample(entity);
-        Vector3f desired = new Vector3f((float) sample.motion().x, (float) sample.motion().y,
-                (float) sample.motion().z);
+        Vector3f desired = new Vector3f((float) movement(entity).x, (float) movement(entity).y,
+                (float) movement(entity).z);
         desired.sub(surface.mul(desired.dot(surface), new Vector3f()));
         if (desired.lengthSquared() < (float) MOVEMENT_EPSILON_SQR)
         {
-            // Standing still: keep the last heading, or the body direction if there is none yet.
-            Vec3 heading = sample.heading();
-            Vector3f fallback = heading.lengthSqr() < MOVEMENT_EPSILON_SQR
-                    ? new Vector3f(Mth.sin((float) Math.toRadians(entity.getYRot())), 0.0F,
-                    Mth.cos((float) Math.toRadians(entity.getYRot())))
-                    : new Vector3f((float) heading.x, 0.0F, (float) heading.z);
-            fallback.sub(surface.mul(fallback.dot(surface), new Vector3f()));
-            if (fallback.lengthSquared() < (float) MOVEMENT_EPSILON_SQR)
-            {
-                return belly;
-            }
-            desired = fallback;
+            return belly;
         }
         desired.normalize();
 
-        Vector3f forward = new Vector3f(Mth.sin((float) Math.toRadians(entity.getYRot())), 0.0F,
+        Vector3f forward = new Vector3f(-Mth.sin((float) Math.toRadians(entity.getYRot())), 0.0F,
                 Mth.cos((float) Math.toRadians(entity.getYRot())));
         belly.transform(forward);
 
@@ -231,7 +213,7 @@ public final class SpiderCeilingRenderHandler
         return new Quaternionf().rotationAxis(angle, axis.x, axis.y, axis.z);
     }
 
-    private record Sample(int tick, Vec3 position, Vec3 motion, Vec3 heading)
+    private record Sample(int tick, Vec3 position, Vec3 motion)
     {
     }
 }
