@@ -80,6 +80,14 @@ public class SpiderChargeGoal extends Goal
     /** Ticks the mob keeps escaping after it took fire or lava damage. */
     private static final int ESCAPE_TICKS = 60;
 
+    /** Radius and height of the hazard scan used to increase the distance while escaping. */
+    private static final int HAZARD_SCAN_RADIUS = 4;
+    private static final int HAZARD_SCAN_HEIGHT = 2;
+
+    /** Ring radius and height searched for the nearest block that is free of fire and lava. */
+    private static final int SAFE_SEARCH_RADIUS = 8;
+    private static final int SAFE_SEARCH_HEIGHT = 2;
+
     /** Lava halves the horizontal movement every tick, so the escape speed is scaled up inversely. */
     private static final double LAVA_SPEED_COMPENSATION = 2.0D;
 
@@ -111,6 +119,7 @@ public class SpiderChargeGoal extends Goal
     private double lastDistanceSqr = Double.MAX_VALUE;
     private int ceilingBias;
     private int escapeTicks;
+    private BlockPos escapeTarget;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -176,6 +185,7 @@ public class SpiderChargeGoal extends Goal
         this.stallTicks = 0;
         this.lastDistanceSqr = Double.MAX_VALUE;
         this.ceilingBias = 0;
+        this.escapeTarget = null;
         this.mob.getNavigation().stop();
     }
 
@@ -432,7 +442,8 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
-     * Moves the mob out of fire or lava along the nearest safe route, at charge speed.
+     * Two step escape: while the mob stands in fire or lava the nearest block that is free of both is
+     * walked to directly, once it is out of them it keeps moving away from them.
      *
      * @return {@code true} when an escape route was found and is being followed
      */
@@ -446,12 +457,27 @@ public class SpiderChargeGoal extends Goal
         this.grip = surface;
 
         Vec3 normal = Vec3.atLowerCornerOf(surface.getNormal());
-        Vec3 direction = this.escapeDirection(normal);
-        if (direction == null)
+
+        if (!this.standingInHazard())
         {
-            return false;
+            // Out of the fire, now increase the distance to every hazard.
+            this.escapeTarget = null;
+            Vec3 away = this.awayFromHazards(normal);
+            return away != null && this.moveAlong(away, normal);
         }
 
+        if (this.escapeTarget == null)
+        {
+            this.escapeTarget = this.findNearestSafeBlock();
+        }
+        Vec3 direction = this.escapeTarget != null
+                ? this.directionTo(this.escapeTarget, normal)
+                : this.escapeDirection(normal);
+        return direction != null && this.moveAlong(direction, normal);
+    }
+
+    private boolean moveAlong(Vec3 direction, Vec3 normal)
+    {
         this.mob.setNoGravity(true);
         this.mob.setZza(0.0F);
         this.mob.setXxa(0.0F);
@@ -476,6 +502,105 @@ public class SpiderChargeGoal extends Goal
             this.mob.yBodyRot = yaw;
         }
         return true;
+    }
+
+    private boolean standingInHazard()
+    {
+        return this.mob.isInLava() || this.isHazardAt(this.mob.position())
+                || this.isHazardAt(this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D));
+    }
+
+    /**
+     * @return the direction along the current surface that leads away from the nearest hazard, or
+     * {@code null} when no hazard is close
+     */
+    private Vec3 awayFromHazards(Vec3 normal)
+    {
+        BlockPos center = this.mob.blockPosition();
+        BlockPos nearest = null;
+        double nearestSqr = Double.MAX_VALUE;
+        for (int dx = -HAZARD_SCAN_RADIUS; dx <= HAZARD_SCAN_RADIUS; dx++)
+        {
+            for (int dy = -HAZARD_SCAN_HEIGHT; dy <= HAZARD_SCAN_HEIGHT; dy++)
+            {
+                for (int dz = -HAZARD_SCAN_RADIUS; dz <= HAZARD_SCAN_RADIUS; dz++)
+                {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!this.isHazard(pos))
+                    {
+                        continue;
+                    }
+                    double sqr = this.mob.position().distanceToSqr(Vec3.atCenterOf(pos));
+                    if (sqr < nearestSqr)
+                    {
+                        nearestSqr = sqr;
+                        nearest = pos;
+                    }
+                }
+            }
+        }
+        if (nearest == null)
+        {
+            return null;
+        }
+
+        Vec3 away = this.mob.position().subtract(Vec3.atCenterOf(nearest));
+        Vec3 tangent = away.subtract(normal.scale(away.dot(normal)));
+        return tangent.lengthSqr() < 1.0E-4D ? null : tangent.normalize();
+    }
+
+    /**
+     * Ring search around the mob for the closest block that is free of fire and lava and can be stood
+     * on.
+     *
+     * @return the nearest safe block, or {@code null} when none is close
+     */
+    private BlockPos findNearestSafeBlock()
+    {
+        BlockPos center = this.mob.blockPosition();
+        for (int radius = 1; radius <= SAFE_SEARCH_RADIUS; radius++)
+        {
+            for (int dx = -radius; dx <= radius; dx++)
+            {
+                for (int dz = -radius; dz <= radius; dz++)
+                {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius)
+                    {
+                        continue;
+                    }
+                    for (int dy = -SAFE_SEARCH_HEIGHT; dy <= SAFE_SEARCH_HEIGHT; dy++)
+                    {
+                        BlockPos pos = center.offset(dx, dy, dz);
+                        if (this.isSafeStand(pos))
+                        {
+                            return pos;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean isSafeStand(BlockPos pos)
+    {
+        return this.mob.level().getBlockState(pos).isAir()
+                && this.mob.level().getBlockState(pos.above()).isAir()
+                && !this.mob.level().getBlockState(pos.below()).getCollisionShape(this.mob.level(), pos.below()).isEmpty()
+                && !this.isHazard(pos)
+                && !this.isHazard(pos.above());
+    }
+
+    /**
+     * @return the direction along the current surface toward the given block, or {@code null} when it
+     * lies outside of the surface
+     */
+    private Vec3 directionTo(BlockPos target, Vec3 normal)
+    {
+        Vec3 delta = Vec3.atCenterOf(target).subtract(
+                this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D));
+        Vec3 tangent = delta.subtract(normal.scale(delta.dot(normal)));
+        return tangent.lengthSqr() < 1.0E-4D ? null : tangent.normalize();
     }
 
     /**
