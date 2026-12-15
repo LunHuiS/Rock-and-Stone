@@ -74,8 +74,11 @@ public class SpiderChargeGoal extends Goal
     /** Directions tested when the mob has to leave fire or lava. */
     private static final int ESCAPE_STEPS = 16;
 
-    /** Hazards closer than this are ignored while escaping, the mob has to leave them first. */
-    private static final double ESCAPE_IGNORE_RANGE = 1.5D;
+    /** How far the escape scan looks for safe ground. */
+    private static final double ESCAPE_SCAN_RANGE = 6.0D;
+
+    /** Ticks the mob keeps escaping after it took fire or lava damage. */
+    private static final int ESCAPE_TICKS = 60;
 
     /** Lava halves the horizontal movement every tick, so the escape speed is scaled up inversely. */
     private static final double LAVA_SPEED_COMPENSATION = 2.0D;
@@ -107,6 +110,7 @@ public class SpiderChargeGoal extends Goal
     private int stallTicks;
     private double lastDistanceSqr = Double.MAX_VALUE;
     private int ceilingBias;
+    private int escapeTicks;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -122,8 +126,26 @@ public class SpiderChargeGoal extends Goal
     @Override
     public boolean canUse()
     {
+        // Also runs without a target, fire and lava have to be escaped at any time.
+        if (this.needsEscape())
+        {
+            return true;
+        }
         LivingEntity target = this.mob.getTarget();
         return target != null && target.isAlive() && this.mob.distanceToSqr(target) > DROP_DISTANCE_SQR;
+    }
+
+    /**
+     * Marks the mob for an immediate escape, used when it takes damage from fire or lava.
+     */
+    public void forceEscape()
+    {
+        this.escapeTicks = ESCAPE_TICKS;
+    }
+
+    private boolean needsEscape()
+    {
+        return this.escapeTicks > 0 || this.mob.isInLava() || this.mob.isOnFire() || this.standingInFire();
     }
 
     @Override
@@ -156,21 +178,31 @@ public class SpiderChargeGoal extends Goal
     @Override
     public void tick()
     {
+        this.mob.getNavigation().stop();
+        // Keep the vanilla move control quiet: its forward push would drag the mob off the surface.
+        this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
+        this.snapToGrip();
+
+        if (this.escapeTicks > 0)
+        {
+            this.escapeTicks--;
+        }
+        if (this.needsEscape() && this.escape())
+        {
+            // Leaving fire or lava comes before everything else, even before having a target.
+            return;
+        }
+
         LivingEntity target = this.mob.getTarget();
         if (target == null)
         {
             return;
         }
 
-        this.mob.getNavigation().stop();
         if (this.ceilingBias > 0)
         {
             this.ceilingBias--;
         }
-        // Keep the vanilla move control quiet: its forward push would drag the mob off the surface.
-        this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
-
-        this.snapToGrip();
 
         Vec3 toTarget = target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D)
                 .subtract(this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D));
@@ -224,25 +256,15 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
-        Vec3 direction;
-        if (this.mob.isInLava() || this.mob.isOnFire() || this.standingInFire())
+        Vec3 direction = tangent.normalize();
+        if (surface.getAxis().isHorizontal() && this.shouldClimbCeiling(toTarget, normal))
         {
-            // Escaping fire or lava is more important than chasing the player.
-            Vec3 escape = this.escapeDirection(normal);
-            direction = escape != null ? escape : tangent.normalize();
+            // The wall blocks the way: climb up and take the ceiling route over the obstacle.
+            direction = new Vec3(0.0D, 1.0D, 0.0D);
+            this.ceilingBias = CEILING_BIAS_TICKS;
         }
-        else
-        {
-            direction = tangent.normalize();
-            if (surface.getAxis().isHorizontal() && this.shouldClimbCeiling(toTarget, normal))
-            {
-                // The wall blocks the way: climb up and take the ceiling route over the obstacle.
-                direction = new Vec3(0.0D, 1.0D, 0.0D);
-                this.ceilingBias = CEILING_BIAS_TICKS;
-            }
-            direction = this.applyUpwardBias(direction, normal);
-            direction = this.avoidHazards(direction, normal);
-        }
+        direction = this.applyUpwardBias(direction, normal);
+        direction = this.avoidHazards(direction, normal);
         if (direction.lengthSqr() < 1.0E-6D)
         {
             this.mob.setZza(0.0F);
@@ -395,10 +417,57 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
-     * Tests a full circle on the current surface and returns the first direction whose path is free of
-     * fire and lava, used to leave a hazard the mob already stands in.
+     * Moves the mob out of fire or lava along the nearest safe route, at charge speed.
      *
-     * @return the escape direction, or {@code null} when every direction is blocked
+     * @return {@code true} when an escape route was found and is being followed
+     */
+    private boolean escape()
+    {
+        Direction surface = this.grip != null ? this.grip : SurfaceProbe.anySurface(this.mob);
+        if (surface == null)
+        {
+            return false;
+        }
+        this.grip = surface;
+
+        Vec3 normal = Vec3.atLowerCornerOf(surface.getNormal());
+        Vec3 direction = this.escapeDirection(normal);
+        if (direction == null)
+        {
+            return false;
+        }
+
+        this.mob.setNoGravity(true);
+        this.mob.setZza(0.0F);
+        this.mob.setXxa(0.0F);
+        this.mob.setSpeed(0.0F);
+
+        double speed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        Vec3 motion = direction.scale(speed).add(normal.scale(ADHESION_SPEED));
+        if (this.mob.isInWater())
+        {
+            motion = motion.scale(WATER_SPEED_COMPENSATION);
+        }
+        else if (this.mob.isInLava())
+        {
+            motion = new Vec3(motion.x * LAVA_SPEED_COMPENSATION, motion.y, motion.z * LAVA_SPEED_COMPENSATION);
+        }
+        this.mob.setDeltaMovement(motion);
+
+        if (direction.x != 0.0D || direction.z != 0.0D)
+        {
+            float yaw = (float) (Mth.atan2(direction.z, direction.x) * (180.0D / Math.PI)) - 90.0F;
+            this.mob.setYRot(yaw);
+            this.mob.yBodyRot = yaw;
+        }
+        return true;
+    }
+
+    /**
+     * Tests a full circle on the current surface and returns the direction that reaches safe ground
+     * first, i.e. the nearest escape route.
+     *
+     * @return the escape direction, or {@code null} when no route reaches safety
      */
     private Vec3 escapeDirection(Vec3 normal)
     {
@@ -409,15 +478,41 @@ public class SpiderChargeGoal extends Goal
             return null;
         }
         axis = axis.normalize();
+
+        Vec3 best = null;
+        double bestDistance = Double.MAX_VALUE;
         for (int i = 0; i < ESCAPE_STEPS; i++)
         {
             Vec3 candidate = rotateAround(axis, normal, Math.PI * 2.0D * i / ESCAPE_STEPS);
-            if (!this.pathHasHazard(candidate, normal, ESCAPE_IGNORE_RANGE))
+            double distance = this.distanceToSafety(candidate, normal);
+            if (distance < bestDistance)
             {
-                return candidate;
+                bestDistance = distance;
+                best = candidate;
             }
         }
-        return null;
+        return best;
+    }
+
+    /**
+     * @return the distance at which the given direction leaves fire and lava, or
+     * {@link Double#MAX_VALUE} when it never does within {@value #ESCAPE_SCAN_RANGE} blocks
+     */
+    private double distanceToSafety(Vec3 direction, Vec3 normal)
+    {
+        Vec3 start = this.mob.position();
+        Vec3 side = normal.cross(direction);
+        side = side.lengthSqr() < 1.0E-4D ? Vec3.ZERO : side.normalize().scale(SIDE_PROBE);
+
+        for (double step = PATH_STEP; step <= ESCAPE_SCAN_RANGE; step += PATH_STEP)
+        {
+            Vec3 center = start.add(direction.scale(step));
+            if (!this.isHazardAt(center) && !this.isHazardAt(center.add(side)) && !this.isHazardAt(center.subtract(side)))
+            {
+                return step;
+            }
+        }
+        return Double.MAX_VALUE;
     }
 
     /**
@@ -452,19 +547,11 @@ public class SpiderChargeGoal extends Goal
      */
     private boolean pathHasHazard(Vec3 direction, Vec3 normal)
     {
-        return this.pathHasHazard(direction, normal, PATH_STEP);
-    }
-
-    /**
-     * @param from distance at which the scan starts, used to ignore the hazard the mob already stands in
-     */
-    private boolean pathHasHazard(Vec3 direction, Vec3 normal, double from)
-    {
         Vec3 start = this.mob.position();
         Vec3 side = normal.cross(direction);
         side = side.lengthSqr() < 1.0E-4D ? Vec3.ZERO : side.normalize().scale(SIDE_PROBE);
 
-        for (double step = from; step <= HAZARD_LOOKAHEAD; step += PATH_STEP)
+        for (double step = PATH_STEP; step <= HAZARD_LOOKAHEAD; step += PATH_STEP)
         {
             Vec3 center = start.add(direction.scale(step));
             if (this.isHazardAt(center) || this.isHazardAt(center.add(side)) || this.isHazardAt(center.subtract(side)))

@@ -3,12 +3,14 @@ package com.rockandstone.event;
 import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -104,6 +106,30 @@ public final class SpiderTraitHandler
         if (event.getEntity() instanceof Spider)
         {
             event.setCanceled(true);
+        }
+    }
+
+    /**
+     * Fire and lava damage makes the spider drop the chase and take the nearest escape route.
+     */
+    @SubscribeEvent
+    public static void onLivingDamage(LivingDamageEvent event)
+    {
+        if (!(event.getEntity() instanceof Spider spider))
+        {
+            return;
+        }
+        if (!event.getSource().is(DamageTypeTags.IS_FIRE))
+        {
+            return;
+        }
+        for (WrappedGoal goal : spider.goalSelector.getAvailableGoals())
+        {
+            if (goal.getGoal() instanceof SpiderChargeGoal chargeGoal)
+            {
+                chargeGoal.forceEscape();
+                return;
+            }
         }
     }
 
