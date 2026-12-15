@@ -212,10 +212,18 @@ public class SpiderChargeGoal extends Goal
         {
             this.escapeTicks--;
         }
-        if (this.needsEscape() && this.escape())
+        if (this.needsEscape())
         {
-            // Leaving fire or lava comes before everything else, even before having a target.
-            return;
+            if (this.escape())
+            {
+                // Leaving fire or lava comes before everything else, even before having a target.
+                return;
+            }
+            // No escape route: never leave the mob hovering in the air.
+            if (!this.touchingAnyBlock())
+            {
+                this.mob.setNoGravity(false);
+            }
         }
 
         LivingEntity target = this.mob.getTarget();
@@ -463,7 +471,15 @@ public class SpiderChargeGoal extends Goal
             // Out of the fire, now increase the distance to every hazard.
             this.escapeTarget = null;
             Vec3 away = this.awayFromHazards(normal);
-            return away != null && this.moveAlong(away, normal);
+            if (away != null)
+            {
+                return this.moveAlong(away, normal);
+            }
+            if (!this.touchingAnyBlock())
+            {
+                this.mob.setNoGravity(false);
+            }
+            return false;
         }
 
         if (this.escapeTarget == null)
