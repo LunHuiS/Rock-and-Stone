@@ -84,6 +84,12 @@ public class SpiderChargeGoal extends Goal
     /** Weight of the upward direction of the surface, so climbing is preferred at a ratio of 2:1. */
     private static final double UP_BIAS_WEIGHT = 1.0D;
 
+    /** Range in which lava pushes the mob away. */
+    private static final double REPULSION_RANGE = 4.0D;
+
+    /** Speed of the physical push away from lava. */
+    private static final double HAZARD_PUSH_SPEED = 0.15D;
+
     /** Angles that are tried when the intended direction leads into fire or lava. */
     private static final double[] AVOID_ANGLES = {45.0D, -45.0D, 90.0D, -90.0D, 135.0D, -135.0D};
 
@@ -105,6 +111,7 @@ public class SpiderChargeGoal extends Goal
     private int ceilingBias;
     private List<BlockPos> nearbyHazards = List.of();
     private int hazardRefresh;
+    private Vec3 hazardRepulsion = Vec3.ZERO;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -248,7 +255,8 @@ public class SpiderChargeGoal extends Goal
         this.mob.setSpeed(0.0F);
         Vec3 motion = direction.scale(speed)
                 .add(normal.scale(ADHESION_SPEED))
-                .add(this.edgeCentering(normal));
+                .add(this.edgeCentering(normal))
+                .add(this.hazardPush(normal));
         if (this.mob.isInWater())
         {
             // Fluid physics damp every axis by 0.8 per tick, compensate so the mob keeps its speed.
@@ -413,6 +421,25 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
+     * Adds a physical push away from nearby lava, projected onto the current surface. Unlike the
+     * direction search this always moves the mob, so a spider that stands right next to lava (or in
+     * the way of a lava flow) really steps aside.
+     */
+    private Vec3 hazardPush(Vec3 normal)
+    {
+        if (this.hazardRepulsion.lengthSqr() < 1.0E-6D)
+        {
+            return Vec3.ZERO;
+        }
+        Vec3 tangent = this.hazardRepulsion.subtract(normal.scale(this.hazardRepulsion.dot(normal)));
+        if (tangent.lengthSqr() < 1.0E-4D)
+        {
+            return Vec3.ZERO;
+        }
+        return tangent.normalize().scale(HAZARD_PUSH_SPEED);
+    }
+
+    /**
      * Bias towards climbing: the direction toward the target is weighted {@value #PATH_WEIGHT}, the
      * upward direction of the surface {@value #UP_BIAS_WEIGHT}, so the mob prefers the higher route at
      * a ratio of 2:1 while still heading for the player.
@@ -483,6 +510,19 @@ public class SpiderChargeGoal extends Goal
             }
         }
         this.nearbyHazards = hazards;
+
+        Vec3 mobCenter = this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D);
+        Vec3 repulsion = Vec3.ZERO;
+        for (BlockPos hazard : hazards)
+        {
+            Vec3 away = mobCenter.subtract(Vec3.atCenterOf(hazard));
+            double distance = away.length();
+            if (distance > 0.01D && distance < REPULSION_RANGE)
+            {
+                repulsion = repulsion.add(away.scale(1.0D / (distance * distance)));
+            }
+        }
+        this.hazardRepulsion = repulsion.lengthSqr() < 1.0E-6D ? Vec3.ZERO : repulsion.normalize();
     }
 
     /**
