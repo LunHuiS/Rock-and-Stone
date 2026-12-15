@@ -88,8 +88,6 @@ public final class SwarmManager
             return;
         }
 
-        SwarmBroadcast.tick(event.getServer());
-
         if (!RockAndStoneConfig.ENABLED.get())
         {
             return;
@@ -101,7 +99,6 @@ public final class SwarmManager
     public static void onServerStopped(ServerStoppedEvent event)
     {
         instance = null;
-        SwarmBroadcast.clear();
     }
 
     /**

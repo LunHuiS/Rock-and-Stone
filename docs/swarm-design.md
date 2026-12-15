@@ -118,6 +118,7 @@
 | 预警配色 | 橙红 `§c` / `§6` |
 | 结束配色 | 金色 `§6` |
 | 动画 | 逐字打字机效果，整句 3 秒内出完 |
+| 语言 | 客户端渲染：服务端只下发语言键，玩家按自己客户端语言显示（en_us / zh_cn） |
 | 音效 | 仅预警使用 `minecraft:event.raid.horn`；其余暂无声效 |
 
 ### 台词
@@ -141,6 +142,8 @@
 | 攻击 AI | 距离 ≤ 16 格：原版 AI |
 | 注入方式 | `EntityJoinLevelEvent` 动态注入 ChargeGoal（不用 Mixin） |
 | 优先级 | ChargeGoal 设最高（priority 0），远距时压制原版近战 Goal |
+| 仇恨范围 | `Attributes.FOLLOW_RANGE` 提升至 120 格（原版个体同样生效），避免远距离丢失目标 |
+| 摔落免疫 | 两种原版蜘蛛免疫摔落伤害（虫潮常在洞顶生成） |
 | 虫潮蜘蛛 | 同样具备该 AI；打标签 `rockandstone_swarm` 用于统计；设 persistent 不自然消失 |
 
 ---
@@ -149,9 +152,9 @@
 
 | 命令 | 行为 |
 |---|---|
-| `/deeprock wave start` | 以执行者为中心强制开启虫潮（任意维度，等同创造指令权限） |
-| `/deeprock wave end` | 强制结束虫潮并击杀所有虫潮怪 |
-| `/deeprock wave status` | 显示是否激活、当前波次、剩余怪数、当前 x 值 |
+| `/ras wave start` | 以执行者为中心强制开启虫潮（任意维度，等同创造指令权限） |
+| `/ras wave end` | 强制结束虫潮并击杀所有虫潮怪 |
+| `/ras wave status` | 显示是否激活、当前波次、剩余怪数、当前 x 值 |
 
 - 全局**唯一**虫潮；若已有虫潮，重复执行在聊天栏提示「只能存在一波虫潮」
 - 权限等级：2（OP / 创造指令权限）
@@ -231,6 +234,6 @@ permissionLevel = 2
 | 虫潮管理 | `swarm/SwarmManager.java` | 状态机、计时、判定、锚点、波次 |
 | 分片生成 | `swarm/SwarmSpawner.java` | 分片、3×3×2 校验、粒子预警 |
 | 播报 | `swarm/SwarmBroadcast.java` | ActionBar 逐字 |
-| 命令 | `command/DeepRockCommand.java` | start / end / status |
+| 命令 | `command/DeepRockCommand.java` | `/ras wave start\|end\|status` |
 | 自然刷怪抑制 | `event/NaturalSpawnHandler.java` | MobSpawnEvent.CheckSpawn |
 | 主类 | `RockAndStoneMod.java` | 注册事件、配置、命令 |

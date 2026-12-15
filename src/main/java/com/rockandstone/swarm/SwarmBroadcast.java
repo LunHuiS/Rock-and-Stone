@@ -1,47 +1,35 @@
 package com.rockandstone.swarm;
 
-import java.util.ArrayList;
-import java.util.Iterator;
+import com.rockandstone.network.SwarmNetwork;
 import java.util.List;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.Level;
 
 /**
  * Action bar announcements of the swarm system.
  * <p>
- * Every line is typed character by character (typewriter effect) and the whole sentence is
- * displayed within {@link #MESSAGE_TICKS} ticks (3 seconds).
- * <p>
- * The text is resolved on the server side, because a typewriter effect needs substrings of the
- * rendered sentence - which a translation component cannot provide. All in-game text is therefore
- * English, as required by the English-first rule.
+ * Only the language key is sent to the clients; the typewriter effect is rendered client side, so
+ * every player sees the line in the language of their own client (English / Chinese).
  */
 public final class SwarmBroadcast
 {
-    private static final String WARNING_1 = ChatFormatting.RED + "Warning: Glyphid Swarm detected. Prepare for contact!";
-    private static final String WARNING_2 = ChatFormatting.GOLD + "Motion sensors are going wild - Glyphids are heading your way!";
-    private static final String WARNING_3 = ChatFormatting.RED + "Heads up, miners. A swarm is inbound.";
-    private static final String FINAL_WAVE = ChatFormatting.GOLD + "Final wave incoming. Hold the line!";
+    public static final String WARNING_1 = "rockandstone.swarm.warning1";
+    public static final String WARNING_2 = "rockandstone.swarm.warning2";
+    public static final String WARNING_3 = "rockandstone.swarm.warning3";
+    public static final String FINAL_WAVE = "rockandstone.swarm.final";
 
     private static final List<String> WARNINGS = List.of(WARNING_1, WARNING_2, WARNING_3);
 
-    /** Duration of one line, in ticks. */
+    /** Duration of one line, in ticks (3 seconds). */
     private static final int MESSAGE_TICKS = 60;
-
-    private static final List<ActiveMessage> ACTIVE = new ArrayList<>();
 
     private SwarmBroadcast()
     {
     }
 
     /**
-     * @return a random pre-warning line
+     * @return a random pre-warning line key
      */
     public static String randomWarning(RandomSource random)
     {
@@ -49,7 +37,7 @@ public final class SwarmBroadcast
     }
 
     /**
-     * @return the announcement played when the last wave starts
+     * @return the announcement key played when the last wave starts
      */
     public static String finalWave()
     {
@@ -57,71 +45,13 @@ public final class SwarmBroadcast
     }
 
     /**
-     * Queues a typewriter announcement for every player of the given level.
+     * Sends a typed announcement to every player of the given level.
      */
-    public static void send(ServerLevel level, String text)
+    public static void send(ServerLevel level, String translationKey)
     {
-        ACTIVE.add(new ActiveMessage(level.dimension(), text));
-    }
-
-    /**
-     * Advances all queued announcements. Called once per server tick.
-     */
-    public static void tick(MinecraftServer server)
-    {
-        if (ACTIVE.isEmpty())
+        for (ServerPlayer player : level.players())
         {
-            return;
-        }
-
-        Iterator<ActiveMessage> iterator = ACTIVE.iterator();
-        while (iterator.hasNext())
-        {
-            ActiveMessage message = iterator.next();
-            ServerLevel level = server.getLevel(message.dimension);
-            if (level == null)
-            {
-                iterator.remove();
-                continue;
-            }
-
-            message.elapsed++;
-            int length = message.text.length();
-            int total = Math.max(MESSAGE_TICKS, length);
-            int interval = Math.max(1, total / length);
-            int visible = Math.min(length, message.elapsed / interval + 1);
-            Component component = Component.literal(message.text.substring(0, visible));
-
-            for (ServerPlayer player : level.players())
-            {
-                player.displayClientMessage(component, true);
-            }
-
-            if (message.elapsed >= total)
-            {
-                iterator.remove();
-            }
-        }
-    }
-
-    /**
-     * Drops every queued announcement, used when the server stops.
-     */
-    public static void clear()
-    {
-        ACTIVE.clear();
-    }
-
-    private static final class ActiveMessage
-    {
-        private final ResourceKey<Level> dimension;
-        private final String text;
-        private int elapsed;
-
-        private ActiveMessage(ResourceKey<Level> dimension, String text)
-        {
-            this.dimension = dimension;
-            this.text = text;
+            SwarmNetwork.send(player, translationKey, MESSAGE_TICKS);
         }
     }
 }

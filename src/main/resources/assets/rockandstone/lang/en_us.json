@@ -1,5 +1,9 @@
 {
   "rockandstone.modid": "rockandstone",
   "rockandstone.name": "Rock and Stone",
-  "rockandstone.description": "A Minecraft Forge mod inspired by Deep Rock Galactic. This mod is an unofficial fan work and is not affiliated with or endorsed by Ghost Ship Games in any way. Deep Rock Galactic and all related intellectual property belong to Ghost Ship Games."
+  "rockandstone.description": "A Minecraft Forge mod inspired by Deep Rock Galactic. This mod is an unofficial fan work and is not affiliated with or endorsed by Ghost Ship Games in any way. Deep Rock Galactic and all related intellectual property belong to Ghost Ship Games.",
+  "rockandstone.swarm.warning1": "§cWarning: Glyphid Swarm detected. Prepare for contact!",
+  "rockandstone.swarm.warning2": "§6Motion sensors are going wild - Glyphids are heading your way!",
+  "rockandstone.swarm.warning3": "§cHeads up, miners. A swarm is inbound.",
+  "rockandstone.swarm.final": "§6Final wave incoming. Hold the line!"
 }

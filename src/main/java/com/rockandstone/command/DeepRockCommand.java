@@ -11,7 +11,7 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 /**
- * {@code /deeprock wave start|end|status}.
+ * {@code /ras wave start|end|status}.
  * <p>
  * Requires permission level 2 (operator / creative command rights) by default. Only one swarm may
  * exist at a time, further start attempts are rejected with a chat message.
@@ -28,7 +28,7 @@ public final class DeepRockCommand
     public static void onRegisterCommands(RegisterCommandsEvent event)
     {
         int permission = RockAndStoneConfig.PERMISSION_LEVEL.get();
-        event.getDispatcher().register(Commands.literal("deeprock")
+        event.getDispatcher().register(Commands.literal("ras")
                 .requires(source -> source.hasPermission(permission))
                 .then(Commands.literal("wave")
                         .then(Commands.literal("start").executes(DeepRockCommand::start))

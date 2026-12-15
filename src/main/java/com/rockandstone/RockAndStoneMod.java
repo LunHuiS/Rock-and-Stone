@@ -3,8 +3,9 @@ package com.rockandstone;
 import com.mojang.logging.LogUtils;
 import com.rockandstone.command.DeepRockCommand;
 import com.rockandstone.config.RockAndStoneConfig;
-import com.rockandstone.event.EntityJoinHandler;
 import com.rockandstone.event.NaturalSpawnHandler;
+import com.rockandstone.event.SpiderTraitHandler;
+import com.rockandstone.network.SwarmNetwork;
 import com.rockandstone.swarm.SwarmManager;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.ModLoadingContext;
@@ -30,8 +31,9 @@ public class RockAndStoneMod
     public RockAndStoneMod()
     {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, RockAndStoneConfig.SPEC);
+        SwarmNetwork.register();
 
-        MinecraftForge.EVENT_BUS.register(EntityJoinHandler.class);
+        MinecraftForge.EVENT_BUS.register(SpiderTraitHandler.class);
         MinecraftForge.EVENT_BUS.register(NaturalSpawnHandler.class);
         MinecraftForge.EVENT_BUS.register(SwarmManager.class);
         MinecraftForge.EVENT_BUS.register(DeepRockCommand.class);

@@ -2,17 +2,23 @@ package com.rockandstone.event;
 
 import com.rockandstone.entity.SpiderChargeGoal;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 /**
- * Injects the charge AI into every vanilla spider and cave spider that joins a level.
- * <p>
- * The goal is injected through {@link EntityJoinLevelEvent} instead of a Mixin. A marker tag is
- * stored on the entity so that the goal is added exactly once, even after a save / load cycle.
+ * Global traits of the two vanilla spider types ({@code minecraft:spider} and
+ * {@code minecraft:cave_spider}).
+ * <ul>
+ *     <li>charge AI, injected through {@link EntityJoinLevelEvent} instead of a Mixin</li>
+ *     <li>follow range widened to 120 blocks so that a swarm does not lose its target</li>
+ *     <li>fall damage immunity</li>
+ * </ul>
  */
-public final class EntityJoinHandler
+public final class SpiderTraitHandler
 {
     /** Marker tag: the charge goal has already been injected. */
     public static final String AI_INJECTED_TAG = "rockandstone_charge_ai";
@@ -23,7 +29,10 @@ public final class EntityJoinHandler
     /** Highest priority, so it wins over the vanilla melee goal while far away. */
     private static final int CHARGE_GOAL_PRIORITY = 0;
 
-    private EntityJoinHandler()
+    /** Vanilla spiders only follow their target for 16 blocks, far too short for a swarm charge. */
+    private static final double AGGRO_RANGE = 120.0D;
+
+    private SpiderTraitHandler()
     {
     }
 
@@ -41,6 +50,12 @@ public final class EntityJoinHandler
             return;
         }
 
+        AttributeInstance followRange = spider.getAttribute(Attributes.FOLLOW_RANGE);
+        if (followRange != null)
+        {
+            followRange.setBaseValue(AGGRO_RANGE);
+        }
+
         if (spider.getTags().contains(AI_INJECTED_TAG))
         {
             return;
@@ -48,5 +63,17 @@ public final class EntityJoinHandler
 
         spider.addTag(AI_INJECTED_TAG);
         spider.goalSelector.addGoal(CHARGE_GOAL_PRIORITY, new SpiderChargeGoal(spider, CHARGE_SPEED_MODIFIER));
+    }
+
+    /**
+     * Swarm creatures very often spawn on cave ceilings, so vanilla spiders must not take fall damage.
+     */
+    @SubscribeEvent
+    public static void onLivingFall(LivingFallEvent event)
+    {
+        if (event.getEntity() instanceof Spider)
+        {
+            event.setCanceled(true);
+        }
     }
 }
