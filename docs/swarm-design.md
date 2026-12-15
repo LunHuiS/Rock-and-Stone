@@ -147,7 +147,6 @@
 | 仇恨范围 | `Attributes.FOLLOW_RANGE` 提升至 120 格（原版个体同样生效），避免远距离丢失目标 |
 | 感应 AI | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`：120 格内玩家隔墙也能被发现，不受光照 / 昼夜 / 虫潮状态影响，始终优先锁定最近玩家 |
 | 摔落免疫 | 两种原版蜘蛛免疫摔落伤害（虫潮常在洞顶生成） |
-| 卡墙脱困 | ChargeGoal 内置攀爬辅助：连续 6 tick 无进展且顶到方块时保持 `setClimbing(true)` 并以 0.24 向上爬，沿墙面翻越障碍；单次最多 100 tick 后交还寻路重新尝试 |
 | 虫潮蜘蛛 | 同样具备该 AI；打标签 `rockandstone_swarm` 用于统计；设 persistent 不自然消失 |
 
 ---
