@@ -63,7 +63,10 @@ public class SpiderChargeGoal extends Goal
     private static final int CEILING_BIAS_TICKS = 120;
 
     /** How far ahead the mob looks for fire and lava. */
-    private static final double HAZARD_LOOKAHEAD = 0.6D;
+    private static final double HAZARD_LOOKAHEAD = 0.5D;
+
+    /** Ticks a chosen detour is kept before it is evaluated again. */
+    private static final int DETOUR_TICKS = 10;
 
     /** Angles that are tried when the intended direction leads into fire or lava. */
     private static final double[] AVOID_ANGLES = {
@@ -86,6 +89,8 @@ public class SpiderChargeGoal extends Goal
     private int stallTicks;
     private double lastDistanceSqr = Double.MAX_VALUE;
     private int ceilingBias;
+    private Vec3 detourDirection = Vec3.ZERO;
+    private int detourTicks;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -118,6 +123,8 @@ public class SpiderChargeGoal extends Goal
         this.stallTicks = 0;
         this.lastDistanceSqr = Double.MAX_VALUE;
         this.ceilingBias = 0;
+        this.detourTicks = 0;
+        this.detourDirection = Vec3.ZERO;
         this.mob.getNavigation().stop();
     }
 
@@ -367,11 +374,16 @@ public class SpiderChargeGoal extends Goal
      */
     private Vec3 avoidHazards(Vec3 direction, Vec3 normal)
     {
-        // Standing in lava already: climbing away has to win over the avoidance, otherwise the mob
-        // keeps backing off and never gets out.
-        if (this.mob.isInLava() || this.mob.isOnFire())
+        // Keep a chosen detour for a while, otherwise the mob hesitates between two directions on
+        // every tick and barely moves.
+        if (this.detourTicks > 0)
         {
-            return direction;
+            this.detourTicks--;
+            if (this.isSafeStep(this.detourDirection))
+            {
+                return this.detourDirection;
+            }
+            this.detourTicks = 0;
         }
 
         if (this.isSafeStep(direction))
@@ -379,43 +391,25 @@ public class SpiderChargeGoal extends Goal
             return direction;
         }
 
-        Vec3 best = null;
-        double bestDeviation = Double.MAX_VALUE;
         for (double degrees : AVOID_ANGLES)
         {
             Vec3 candidate = rotateAround(direction, normal, Math.toRadians(degrees));
-            if (this.isSafeStep(candidate) && Math.abs(degrees) < bestDeviation)
+            if (this.isSafeStep(candidate))
             {
-                bestDeviation = Math.abs(degrees);
-                best = candidate;
+                this.detourDirection = candidate;
+                this.detourTicks = DETOUR_TICKS;
+                return candidate;
             }
         }
-        if (best != null)
-        {
-            return best;
-        }
 
-        // Every direction looks deadly: back off if possible, otherwise keep going instead of
-        // standing still for the rest of the fight.
-        Vec3 backwards = direction.scale(-1.0D);
-        return this.isSafeStep(backwards) ? backwards : direction;
+        // Nothing looks safe at all: keep the intended direction instead of standing still.
+        return direction;
     }
 
     private boolean isSafeStep(Vec3 direction)
     {
-        Vec3 center = this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D);
-        Vec3[] samples = {
-                this.mob.position().add(direction.scale(HAZARD_LOOKAHEAD)),
-                center.add(direction.scale(HAZARD_LOOKAHEAD))
-        };
-        for (Vec3 sample : samples)
-        {
-            if (this.isHazard(BlockPos.containing(sample)))
-            {
-                return false;
-            }
-        }
-        return true;
+        BlockPos ahead = BlockPos.containing(this.mob.position().add(direction.scale(HAZARD_LOOKAHEAD)));
+        return !this.isHazard(ahead) && !this.isHazard(ahead.above());
     }
 
     private boolean isHazard(BlockPos pos)
