@@ -1,0 +1,236 @@
+# 虫潮系统设计规格（Swarm System Design）
+
+> 本文件为 Rock and Stone 虫潮玩法的权威设计文档。代码实现以此为准。
+> 语言约定：游戏内显示文本一律英文（English-first），zh_cn.json 为中文玩家保留。
+
+---
+
+## 1. 概述
+
+玩家在地下矿洞持续活动时，按递增概率触发「异虫虫潮」（Glyphid Swarm）。
+虫潮由多波蜘蛛与洞穴蜘蛛组成，从玩家周围多个位置分散涌出，并具备冲锋 AI。
+
+触发与刷怪均为**全局唯一虫潮**：同一时间整个服务器只能存在一场虫潮。
+
+---
+
+## 2. 触发环境
+
+| 条件 | 值 |
+|---|---|
+| 维度 | 仅主世界（Overworld） |
+| Y 坐标 | `< 40` |
+| 遮挡 | 头顶必须有方块遮挡（非露天） |
+| 玩家模式 | 排除创造（Creative）与旁观（Spectator） |
+
+---
+
+## 3. 计时与判定
+
+| 项 | 规则 |
+|---|---|
+| 进入判定 | 在地下累计满 180 秒（3 分钟） |
+| 首次判定 | 累计满 3 分钟后再等 60 秒 → 第 4 分钟，x = 1 |
+| 判定周期 | 每 60 秒判定一次 |
+| 状态扫描 | 每 10 秒扫描一次（地下状态 / 锚点有效性） |
+| 概率公式 | `y = 1.25^x`（y 为百分比；y ≥ 100 必触发） |
+| 条件1 每日限次 | 一个游戏日（20 分钟）最多触发 1 次 |
+| 条件2 冷却 | 上次虫潮「即将结束」播报起 ≥ 600 秒 才开新一轮判定；与条件1 取更严格者；换人不重置冷却 |
+| 条件3 锚点 | 全局共享 1 个 x；最先满足条件的玩家为锚点；锚点失效则继承 x 换人；无人可继承则取消本次事件 |
+
+### 概率表（1.25^x）
+
+| x | 累计时长 | 本次概率 | 累计概率 |
+|---|---|---|---|
+| 1 | 4 分 | 1.25% | 1.25% |
+| 5 | 8 分 | 3.05% | 9.86% |
+| 8 | 11 分 | 5.96% | 22.35% |
+| 10 | 13 分 | 9.31% | 34.83% |
+| 12 | 15 分 | 14.55% | 50.80% |
+| 14 | 17 分 | 22.74% | 68.90% |
+| 17 | 20 分 | 44.41% | 92.02% |
+| 21 | 24 分 | 108% | 100% |
+
+### 锚点失效处理
+
+- 锚点玩家**传送**但仍主世界 → 继续，刷怪中心跟随其新位置（含地表，不再要求地下）
+- 锚点玩家**下线 / 切换维度** → 立即在 120 格内寻找最近的、符合判定条件的玩家继承 x
+- 找不到 → 取消本次事件，等待下次有玩家符合条件
+
+---
+
+## 4. 权重与数量
+
+| 项 | 规则 |
+|---|---|
+| 计数方式 | 权重预算制，非固定只数 |
+| 每波预算 W | 8 ~ 12（每波独立 roll） |
+| 蜘蛛权重 | 1.0 / 只 |
+| 洞穴蜘蛛权重 | 0.5 / 只 |
+| 玩家加成 | `W_final = W × (1 + 0.25 × (N-1))`，封顶 ×1.75（N = 120 格内含自己的玩家数） |
+| 同屏上限 | 虫潮存活蜘蛛 ≤ 64 只 |
+| 自然刷怪 | 虫潮期间，锚点 120 格内停止自然刷怪 |
+
+> 权重换算：W=12 → 20 洞穴蜘蛛(10) + 2 蜘蛛(2) = 12。
+
+---
+
+## 5. 分片生成
+
+| 项 | 规则 |
+|---|---|
+| 生成方式 | 不是一口气出完，分片（patch）分散生成 |
+| 片数 | `min(随机 2~4, floor(W_final / 4))`（单人最多 3 片） |
+| 每片范围 | 4×4 格（作为散布中心，允许偏移） |
+| 每片最低权重 | 4 |
+| 片间最小间距 | ≥ 16 格 |
+| 视野要求 | 至少 1 片在玩家视野外；找不到则降级为任意合法点 |
+| 生成时限 | 全部在 10 秒内出完；**出完后**才开始波次间隔计时 |
+| 生成点校验 | 该点 **3×3 水平 + 2 格高** 全空（允许相邻/同格多判定点，蜘蛛初始可重叠） |
+| 距离约束 | 距锚点 > 8 格 且 ≤ 120 格 |
+| 区块 | 生成点所在区块未加载则跳过 |
+| 预算不足 | 找不到合法点时，剩余预算丢弃 |
+
+### 粒子预警
+- 仅虫潮怪：生成前 **2 秒**在该点出现粒子
+- 颜色三种随机：黑、灰、黑+灰混合（`minecraft:dust`）
+
+---
+
+## 6. 波次
+
+| 项 | 规则 |
+|---|---|
+| 波数 | 2 ~ 4 波（随机） |
+| 每波预算 | 各自独立 roll 8 ~ 12（再乘玩家加成） |
+| 波间隔 | 20 秒（从上一波生成完成起算） |
+| 加速 | 本波剩余存活 < 初始 25%（且至少剩 1 只）→ 间隔缩为 20%（4 秒） |
+| 结束播报 | 最后一波开始时触发 |
+
+---
+
+## 7. 播报
+
+| 项 | 规则 |
+|---|---|
+| 位置 | ActionBar（物品栏上方） |
+| 预警时机 | 触发前 10 ~ 15 秒 |
+| 预警配色 | 橙红 `§c` / `§6` |
+| 结束配色 | 金色 `§6` |
+| 动画 | 逐字打字机效果，整句 3 秒内出完 |
+| 音效 | 仅预警使用 `minecraft:event.raid.horn`；其余暂无声效 |
+
+### 台词
+
+| 场景 | English | 中文（zh_cn） |
+|---|---|---|
+| 预警1 | `Warning: Glyphid Swarm detected. Prepare for contact!` | 警告：检测到异虫虫潮。准备接敌！ |
+| 预警2 | `Motion sensors are going wild — Glyphids are heading your way!` | 运动传感器剧烈反应——异虫正朝你涌来！ |
+| 预警3 | `Heads up, miners. A swarm is inbound.` | 注意，矿工们。虫潮来袭。 |
+| 最后一波 | `Final wave incoming. Hold the line!` | 最后一波来袭。坚守阵地！ |
+| 最后一波（备选） | `This is it — last wave! Rock and Stone!` | 就是现在——最后一波！Rock and Stone！ |
+
+---
+
+## 8. AI 强化
+
+| 项 | 规则 |
+|---|---|
+| 生效范围 | **仅原版** `minecraft:spider` + `minecraft:cave_spider`，永久全局生效 |
+| 冲锋 AI | 目标距离 > 16 格：不攻击，移速 = 玩家疾跑 × 1.25（≈7 格/秒） |
+| 攻击 AI | 距离 ≤ 16 格：原版 AI |
+| 注入方式 | `EntityJoinLevelEvent` 动态注入 ChargeGoal（不用 Mixin） |
+| 优先级 | ChargeGoal 设最高（priority 0），远距时压制原版近战 Goal |
+| 虫潮蜘蛛 | 同样具备该 AI；打标签 `rockandstone_swarm` 用于统计；设 persistent 不自然消失 |
+
+---
+
+## 9. 命令
+
+| 命令 | 行为 |
+|---|---|
+| `/deeprock wave start` | 以执行者为中心强制开启虫潮（任意维度，等同创造指令权限） |
+| `/deeprock wave end` | 强制结束虫潮并击杀所有虫潮怪 |
+| `/deeprock wave status` | 显示是否激活、当前波次、剩余怪数、当前 x 值 |
+
+- 全局**唯一**虫潮；若已有虫潮，重复执行在聊天栏提示「只能存在一波虫潮」
+- 权限等级：2（OP / 创造指令权限）
+
+---
+
+## 10. 其他规则
+
+| 项 | 规则 |
+|---|---|
+| 掉落 | 正常（线、蜘蛛眼、经验） |
+| 服务器重启 | 虫潮状态不保留 |
+| 重置 | 重启即重置 |
+
+---
+
+## 11. 配置项（common，纯英文）
+
+见 `config/rockandstone-common.toml`，键名与默认值：
+
+```toml
+[general]
+enabled = true
+onlyOverworld = true
+maxY = 40
+requireRoof = true
+excludeCreativeAndSpectator = true
+
+[timing]
+minUndergroundSeconds = 180
+firstJudgeDelaySeconds = 60
+judgeIntervalSeconds = 60
+scanIntervalSeconds = 10
+
+[probability]
+base = 1.25
+oneSwarmPerGameDay = true
+cooldownSeconds = 600
+
+[spawn]
+weightBudgetMin = 8.0
+weightBudgetMax = 12.0
+spiderWeight = 1.0
+caveSpiderWeight = 0.5
+patchesMin = 2
+patchesMax = 4
+patchSpreadBlocks = 4
+patchMinDistance = 16
+minWeightPerPatch = 4.0
+spawnWindowSeconds = 10
+minDistanceFromPlayer = 8
+maxDistanceFromPlayer = 120
+playerBonusPerExtra = 0.25
+playerBonusCap = 1.75
+sameScreenCap = 64
+particleLeadSeconds = 2
+
+[waves]
+wavesMin = 2
+wavesMax = 4
+waveIntervalSeconds = 20
+waveClearThresholdPercent = 25
+waveIntervalShortenPercent = 20
+
+[commands]
+permissionLevel = 2
+```
+
+---
+
+## 12. 实现模块规划
+
+| 模块 | 文件（建议） | 说明 |
+|---|---|---|
+| 配置 | `config/RockAndStoneConfig.java` | ForgeConfigSpec |
+| AI 注入 | `entity/SpiderChargeGoal.java` + `event/EntityJoinHandler.java` | ChargeGoal + 事件注入 |
+| 虫潮管理 | `swarm/SwarmManager.java` | 状态机、计时、判定、锚点、波次 |
+| 分片生成 | `swarm/SwarmSpawner.java` | 分片、3×3×2 校验、粒子预警 |
+| 播报 | `swarm/SwarmBroadcast.java` | ActionBar 逐字 |
+| 命令 | `command/DeepRockCommand.java` | start / end / status |
+| 自然刷怪抑制 | `event/NaturalSpawnHandler.java` | MobSpawnEvent.CheckSpawn |
+| 主类 | `RockAndStoneMod.java` | 注册事件、配置、命令 |
