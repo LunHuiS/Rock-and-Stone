@@ -71,6 +71,9 @@ public class SpiderChargeGoal extends Goal
     /** Half width of the mob, checked to both sides of the path. */
     private static final double SIDE_PROBE = 0.7D;
 
+    /** Directions tested when the mob has to leave fire or lava. */
+    private static final int ESCAPE_STEPS = 16;
+
     /** Weight of the direction toward the target when the upward bias is applied. */
     private static final double PATH_WEIGHT = 2.0D;
 
@@ -215,15 +218,25 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
-        Vec3 direction = tangent.normalize();
-        if (surface.getAxis().isHorizontal() && this.shouldClimbCeiling(toTarget, normal))
+        Vec3 direction;
+        if (this.mob.isInLava() || this.mob.isOnFire())
         {
-            // The wall blocks the way: climb up and take the ceiling route over the obstacle.
-            direction = new Vec3(0.0D, 1.0D, 0.0D);
-            this.ceilingBias = CEILING_BIAS_TICKS;
+            // Escaping fire or lava is more important than chasing the player.
+            Vec3 escape = this.escapeDirection(normal);
+            direction = escape != null ? escape : tangent.normalize();
         }
-        direction = this.applyUpwardBias(direction, normal);
-        direction = this.avoidHazards(direction, normal);
+        else
+        {
+            direction = tangent.normalize();
+            if (surface.getAxis().isHorizontal() && this.shouldClimbCeiling(toTarget, normal))
+            {
+                // The wall blocks the way: climb up and take the ceiling route over the obstacle.
+                direction = new Vec3(0.0D, 1.0D, 0.0D);
+                this.ceilingBias = CEILING_BIAS_TICKS;
+            }
+            direction = this.applyUpwardBias(direction, normal);
+            direction = this.avoidHazards(direction, normal);
+        }
         if (direction.lengthSqr() < 1.0E-6D)
         {
             this.mob.setZza(0.0F);
@@ -368,6 +381,32 @@ public class SpiderChargeGoal extends Goal
             return Vec3.ZERO;
         }
         return offset.normalize().scale(EDGE_CENTER_SPEED);
+    }
+
+    /**
+     * Tests a full circle on the current surface and returns the first direction whose path is free of
+     * fire and lava, used to leave a hazard the mob already stands in.
+     *
+     * @return the escape direction, or {@code null} when every direction is blocked
+     */
+    private Vec3 escapeDirection(Vec3 normal)
+    {
+        Vec3 reference = Math.abs(normal.y) > 0.9D ? new Vec3(1.0D, 0.0D, 0.0D) : new Vec3(0.0D, 1.0D, 0.0D);
+        Vec3 axis = normal.cross(reference);
+        if (axis.lengthSqr() < 1.0E-4D)
+        {
+            return null;
+        }
+        axis = axis.normalize();
+        for (int i = 0; i < ESCAPE_STEPS; i++)
+        {
+            Vec3 candidate = rotateAround(axis, normal, Math.PI * 2.0D * i / ESCAPE_STEPS);
+            if (!this.pathHasHazard(candidate, normal))
+            {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /**
