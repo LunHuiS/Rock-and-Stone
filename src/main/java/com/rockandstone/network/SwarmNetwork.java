@@ -2,7 +2,10 @@ package com.rockandstone.network;
 
 import com.rockandstone.RockAndStoneMod;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
@@ -40,6 +43,29 @@ public final class SwarmNetwork
                 .decoder(SwarmMessagePacket::decode)
                 .consumerMainThread(SwarmMessagePacket::handle)
                 .add();
+        CHANNEL.messageBuilder(SurfaceGripPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(SurfaceGripPacket::encode)
+                .decoder(SurfaceGripPacket::decode)
+                .consumerMainThread(SurfaceGripPacket::handle)
+                .add();
+    }
+
+    /**
+     * Sends the surface state of a crawling spider to every player that can see it.
+     *
+     * @param surfaceId ordinal of the {@link net.minecraft.core.Direction} the spider clings to, or
+     *                  {@link SurfaceGripPacket#NO_SURFACE}
+     * @param direction movement direction inside the surface plane, a zero vector if unknown
+     */
+    public static void sendGrip(Entity entity, int surfaceId, Vec3 direction)
+    {
+        if (!(entity.level() instanceof ServerLevel))
+        {
+            return;
+        }
+        CHANNEL.send(PacketDistributor.TRACKING_ENTITY.with(() -> entity),
+                new SurfaceGripPacket(entity.getId(), surfaceId,
+                        (float) direction.x, (float) direction.y, (float) direction.z));
     }
 
     /**
