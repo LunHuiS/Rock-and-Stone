@@ -1,0 +1,160 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'maven-publish'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+// Mojang ships Java 17 to end users in 1.18+, so your mod should target Java 17.
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+
+    copyIdeResources = true
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+
+        client {
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+
+        server {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            args '--nogui'
+        }
+
+        gameTestServer {
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+
+        data {
+            workingDirectory project.file('run-data')
+            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
+        }
+    }
+}
+
+sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+repositories {
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+}
+
+// =====================================================================================
+// UTF-8 安全的 mods.toml / pack.mcmeta 渲染（解决 Windows GBK 下 expand 写坏中文的问题）
+// Gradle 的 expand() 用平台默认编码在中文 Windows 上会写坏非 ASCII 字符
+// 这里用 Groovy 的 SimpleTemplateEngine + 明确 UTF-8 编码直接写出
+// =====================================================================================
+
+def modMetaReplaceProperties = [
+        minecraft_version     : minecraft_version,
+        minecraft_version_range: minecraft_version_range,
+        forge_version         : forge_version,
+        forge_version_range   : forge_version_range,
+        loader_version_range  : loader_version_range,
+        mod_id                : mod_id,
+        mod_name              : mod_name,
+        mod_license           : mod_license,
+        mod_version           : mod_version,
+        mod_authors           : mod_authors,
+        mod_homepage          : mod_homepage,
+        mod_description       : mod_description,
+]
+
+// Windows 中文平台上 Gradle 用 ISO-8859-1 读 gradle.properties（即使加了 UTF-8 BOM 也不生效），
+// 导致非 ASCII 字符串（中文）被双重编码。这里用反向转换修复：
+// 先按 ISO-8859-1 取出被错误解码的字节，再按 UTF-8 还原。
+def fixUtf8Double = { String s ->
+    if (s == null) return null
+    new String(s.getBytes('ISO-8859-1'), 'UTF-8')
+}
+
+modMetaReplaceProperties.mod_name = fixUtf8Double(modMetaReplaceProperties.mod_name)
+modMetaReplaceProperties.mod_description = fixUtf8Double(modMetaReplaceProperties.mod_description)
+
+def generatedResourcesDir = file("${buildDir}/generated/utf8-resources")
+def metaTemplates = ['_orig/mods.toml', '_orig/pack.mcmeta']
+
+tasks.register('renderModsMeta') {
+    outputs.dir generatedResourcesDir
+    inputs.properties modMetaReplaceProperties
+    inputs.files metaTemplates.collect { file("src/main/resources/$it") }
+
+    doLast {
+        def engine = new groovy.text.SimpleTemplateEngine()
+        metaTemplates.each { relPath ->
+            def src = file("src/main/resources/$relPath")
+            def outRelPath = relPath.contains('mods.toml') ? 'META-INF/mods.toml' : 'pack.mcmeta'
+            def dst = file("${generatedResourcesDir}/${outRelPath}")
+            dst.parentFile.mkdirs()
+            def templateText = new String(src.bytes, 'UTF-8')
+            def rendered = engine.createTemplate(templateText).make(modMetaReplaceProperties + [project: project]).toString()
+            dst.withWriter('UTF-8') { it << rendered }
+        }
+    }
+}
+
+// 让 main 源集包含生成目录（processResources 会直接拷贝不 expand）
+sourceSets.main.resources.srcDir generatedResourcesDir
+// 模板目录 _orig 只供 renderModsMeta 使用，不打包进 jar
+sourceSets.main.resources.exclude '_orig/**'
+
+// 保证 renderModsMeta 在 processResources 之前完成
+tasks.named('processResources').configure { dependsOn renderModsMeta }
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.jar.archiveVersion,
+                'Implementation-Vendor'   : mod_authors,
+                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ"),
+        ])
+    }
+
+    finalizedBy 'reobfJar'
+}
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            artifact jar
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/mcmodsrepo"
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

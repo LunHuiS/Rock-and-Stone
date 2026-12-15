@@ -27,7 +27,14 @@
 
 - 🌐 官方网站：https://ghostship.dk/
 - 🎮 Steam 商店：https://store.steampowered.com/app/548430/
-- 🐦 Twitter：https://twitter.com/DeepRockGalactic
+
+---
+
+## 👤 关于作者
+
+- **LunHuiS**
+- 📺 B 站主页：https://space.bilibili.com/86119903
+- 🐙 GitHub：https://github.com/LunHuiS
 
 ---
 
@@ -40,6 +47,7 @@
 | Mod ID | `rockandstone` |
 | 展示名 | Rock and Stone |
 | 开发语言 | Java 17 |
+| 许可证 | MIT（原创代码）+ DRG IP 归 Ghost Ship Games 所有 |
 
 ---
 
