@@ -11,6 +11,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -393,12 +394,39 @@ public class SpiderChargeGoal extends Goal
         };
         for (Vec3 sample : samples)
         {
-            if (this.isHazard(BlockPos.containing(sample)))
+            BlockPos pos = BlockPos.containing(sample);
+            if (this.isHazard(pos) || this.hasFlowingLavaNearby(pos))
             {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Flowing lava keeps spreading, so it is avoided with a margin of one block instead of only when
+     * the mob is about to step into it.
+     */
+    private boolean hasFlowingLavaNearby(BlockPos pos)
+    {
+        if (this.isFlowingLava(pos))
+        {
+            return true;
+        }
+        for (Direction direction : Direction.Plane.HORIZONTAL)
+        {
+            BlockPos neighbour = pos.relative(direction);
+            if (this.isFlowingLava(neighbour) || this.isFlowingLava(neighbour.above()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isFlowingLava(BlockPos pos)
+    {
+        return this.mob.level().getFluidState(pos).getType().isSame(Fluids.FLOWING_LAVA);
     }
 
     private boolean isHazard(BlockPos pos)
