@@ -68,6 +68,9 @@ public class SpiderChargeGoal extends Goal
     /** Angles that are tried when the intended direction leads into fire or lava. */
     private static final double[] AVOID_ANGLES = {45.0D, -45.0D, 90.0D, -90.0D, 135.0D, -135.0D};
 
+    /** Water physics multiplies the movement by 0.8 per tick, so the speed is scaled up inversely. */
+    private static final double WATER_SPEED_COMPENSATION = 1.25D;
+
     /** Hysteresis that keeps the current surface at corners. */
     private static final double SURFACE_HYSTERESIS = 0.25D;
 
@@ -163,9 +166,15 @@ public class SpiderChargeGoal extends Goal
         Direction surface = this.findSurface(toTarget);
         if (surface == null)
         {
-            // Nothing to hold on to: fall back to gravity.
+            // Nothing to hold on to: fall back to gravity, but swim towards the target in water so
+            // the mob does not lose speed there.
             this.mob.setNoGravity(false);
             this.grip = null;
+            if (this.mob.isInWater() && toTarget.lengthSqr() > 1.0E-6D)
+            {
+                double swimSpeed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
+                this.mob.setDeltaMovement(toTarget.normalize().scale(swimSpeed * WATER_SPEED_COMPENSATION));
+            }
             return;
         }
         this.grip = surface;
@@ -214,9 +223,15 @@ public class SpiderChargeGoal extends Goal
         this.mob.setZza(0.0F);
         this.mob.setXxa(0.0F);
         this.mob.setSpeed(0.0F);
-        this.mob.setDeltaMovement(direction.scale(speed)
+        Vec3 motion = direction.scale(speed)
                 .add(normal.scale(ADHESION_SPEED))
-                .add(this.edgeCentering(normal)));
+                .add(this.edgeCentering(normal));
+        if (this.mob.isInWater())
+        {
+            // Fluid physics damp every axis by 0.8 per tick, compensate so the mob keeps its speed.
+            motion = motion.scale(WATER_SPEED_COMPENSATION);
+        }
+        this.mob.setDeltaMovement(motion);
 
         if (direction.x != 0.0D || direction.z != 0.0D)
         {
