@@ -113,6 +113,9 @@ public class SpiderChargeGoal extends Goal
     /** Hysteresis that keeps the current surface at corners. */
     private static final double SURFACE_HYSTERESIS = 0.25D;
 
+    /** Score bonus of a vertical wall, so walls are preferred over ceiling and floor at a ratio of 2:1. */
+    private static final double WALL_PREFERENCE = 0.5D;
+
     private static final Direction[] PROBE_ORDER = {
             Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
     };
@@ -393,6 +396,11 @@ public class SpiderChargeGoal extends Goal
                 continue;
             }
             double score = normalize.dot(Vec3.atLowerCornerOf(direction.getNormal()));
+            if (direction.getAxis().isHorizontal())
+            {
+                // Vertical walls are preferred over the ceiling and the floor at a ratio of 2:1.
+                score += WALL_PREFERENCE;
+            }
             if (direction == this.grip)
             {
                 score += SURFACE_HYSTERESIS;
