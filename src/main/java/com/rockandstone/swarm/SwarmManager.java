@@ -1,0 +1,666 @@
+package com.rockandstone.swarm;
+
+import com.mojang.logging.LogUtils;
+import com.rockandstone.config.RockAndStoneConfig;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import javax.annotation.Nullable;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import org.slf4j.Logger;
+
+/**
+ * State machine of the swarm event.
+ * <p>
+ * One instance per running server, dropped as soon as the server stops (a swarm never survives a
+ * restart). Only one swarm may exist at a time; the judgement keeps a single globally shared
+ * {@code x} value and inherits it to the next anchor when the current anchor becomes invalid.
+ */
+public final class SwarmManager
+{
+    /** Tag of every creature that belongs to the swarm. */
+    public static final String SWARM_TAG = "rockandstone_swarm";
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int TICKS_PER_SECOND = 20;
+    private static final int ALIVE_CACHE_TICKS = 10;
+    private static final long DAY_LENGTH = 24000L;
+
+    @Nullable
+    private static SwarmManager instance;
+
+    private final MinecraftServer server;
+    private final SwarmSpawner spawner = new SwarmSpawner();
+    private final Map<UUID, Integer> undergroundTicks = new HashMap<>();
+    private final Map<UUID, Integer> judgeTicks = new HashMap<>();
+    private final RandomSource random = RandomSource.create();
+
+    /** Globally shared judgement counter. */
+    private int x;
+    @Nullable
+    private UUID anchor;
+    private boolean active;
+    private State state = State.IDLE;
+    private int stateTimer;
+    private int scanTimer;
+    private int currentWave;
+    private int totalWaves;
+    private int waveAliveAtStart;
+    @Nullable
+    private ResourceKey<Level> levelKey;
+    private Vec3 center = Vec3.ZERO;
+    private int lastSwarmEndTick = Integer.MIN_VALUE / 4;
+    private long lastSwarmDay = Long.MIN_VALUE;
+    private int cachedAlive;
+    private long aliveCacheUntil;
+
+    private SwarmManager(MinecraftServer server)
+    {
+        this.server = server;
+    }
+
+    // ------------------------------------------------------------------
+    // Event wiring
+    // ------------------------------------------------------------------
+
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent event)
+    {
+        if (event.phase != TickEvent.Phase.END)
+        {
+            return;
+        }
+
+        SwarmBroadcast.tick(event.getServer());
+
+        if (!RockAndStoneConfig.ENABLED.get())
+        {
+            return;
+        }
+        of(event.getServer()).tick();
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event)
+    {
+        instance = null;
+        SwarmBroadcast.clear();
+    }
+
+    /**
+     * @return the manager of the running server, or {@code null} before the first server tick
+     */
+    @Nullable
+    public static SwarmManager get()
+    {
+        return instance;
+    }
+
+    /**
+     * @return the manager of the given server, created on demand
+     */
+    public static SwarmManager of(MinecraftServer server)
+    {
+        if (instance == null || instance.server != server)
+        {
+            instance = new SwarmManager(server);
+        }
+        return instance;
+    }
+
+    // ------------------------------------------------------------------
+    // Queries used by commands and other handlers
+    // ------------------------------------------------------------------
+
+    public boolean isActive()
+    {
+        return this.active;
+    }
+
+    /**
+     * Forced start centred on the given player, independent of dimension and underground state.
+     *
+     * @return {@code false} when another swarm is already running
+     */
+    public boolean startForced(ServerPlayer player)
+    {
+        if (this.active)
+        {
+            return false;
+        }
+        this.startSwarm(player.serverLevel(), player.position(), player.getUUID(), true);
+        return true;
+    }
+
+    /**
+     * Forced end: kills every swarm creature and stops the event.
+     *
+     * @return the amount of killed creatures
+     */
+    public int endForced()
+    {
+        int killed = killSwarmCreatures(this.server);
+        if (this.active)
+        {
+            this.lastSwarmEndTick = this.server.getTickCount();
+            LOGGER.info("Glyphid swarm force ended");
+        }
+        this.active = false;
+        this.state = State.IDLE;
+        this.stateTimer = 0;
+        this.spawner.clear();
+        this.judgeTicks.clear();
+        this.x = 0;
+        this.cachedAlive = 0;
+        return killed;
+    }
+
+    public String statusText()
+    {
+        if (!this.active)
+        {
+            return "Swarm inactive | x=" + this.x;
+        }
+        ServerLevel level = this.swarmLevel();
+        int alive = level == null ? 0 : this.aliveCount(level);
+        return "Swarm active | wave " + this.currentWave + "/" + this.totalWaves
+                + " | remaining " + alive + " | x=" + this.x;
+    }
+
+    /**
+     * @return {@code true} when the given position is inside the area in which natural spawns are
+     * suppressed while the swarm is running
+     */
+    public boolean isWithinSwarmArea(Level level, double px, double py, double pz)
+    {
+        if (!this.active || this.levelKey == null || !level.dimension().equals(this.levelKey))
+        {
+            return false;
+        }
+        double max = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get();
+        return this.center.distanceToSqr(px, py, pz) <= max * max;
+    }
+
+    // ------------------------------------------------------------------
+    // Tick flow
+    // ------------------------------------------------------------------
+
+    private void tick()
+    {
+        if (this.active)
+        {
+            this.tickActive();
+        }
+        else
+        {
+            this.tickIdle();
+        }
+    }
+
+    private void tickIdle()
+    {
+        this.scanTimer++;
+        if (this.scanTimer < scanIntervalTicks())
+        {
+            return;
+        }
+        this.scanTimer = 0;
+        this.scan();
+    }
+
+    private void scan()
+    {
+        int scanTicks = scanIntervalTicks();
+        for (ServerPlayer player : this.server.getPlayerList().getPlayers())
+        {
+            if (this.isUnderground(player))
+            {
+                this.undergroundTicks.merge(player.getUUID(), scanTicks, Integer::sum);
+            }
+        }
+
+        if (!this.canJudgeNow())
+        {
+            return;
+        }
+
+        UUID candidate = this.pickAnchor();
+        if (candidate == null)
+        {
+            return;
+        }
+        this.anchor = candidate;
+
+        ServerPlayer player = this.server.getPlayerList().getPlayer(candidate);
+        if (player == null)
+        {
+            return;
+        }
+
+        if (this.undergroundTicks.getOrDefault(candidate, 0) < minUndergroundTicks())
+        {
+            return;
+        }
+
+        int required = this.x == 0 ? firstJudgeDelayTicks() : judgeIntervalTicks();
+        int elapsed = this.judgeTicks.merge(candidate, scanTicks, Integer::sum);
+        if (elapsed < required)
+        {
+            return;
+        }
+        this.judgeTicks.put(candidate, elapsed - required);
+
+        this.x++;
+        double chance = Math.pow(RockAndStoneConfig.BASE.get(), this.x);
+        if (chance >= 100.0D || this.random.nextDouble() * 100.0D < chance)
+        {
+            this.startSwarm(player.serverLevel(), player.position(), player.getUUID(), false);
+        }
+    }
+
+    private void tickActive()
+    {
+        ServerLevel level = this.swarmLevel();
+        if (level == null)
+        {
+            this.cancelSwarm();
+            return;
+        }
+
+        if (!this.refreshAnchor(level))
+        {
+            return;
+        }
+
+        switch (this.state)
+        {
+            case WARNING:
+                if (--this.stateTimer <= 0)
+                {
+                    this.beginWave(1);
+                }
+                break;
+            case GENERATING:
+                this.spawner.tick(level);
+                if (!this.spawner.isGenerating())
+                {
+                    this.onWaveSpawned(level);
+                }
+                break;
+            case WAVE_INTERVAL:
+                this.updateWaveInterval(level);
+                if (--this.stateTimer <= 0)
+                {
+                    this.beginWave(this.currentWave + 1);
+                }
+                break;
+            case WAITING_CLEAR:
+                if (this.aliveCount(level) <= 0)
+                {
+                    this.finishSwarm();
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    /**
+     * Keeps the spawn centre on the anchor and inherits the event to the nearest valid player when
+     * the anchor logs off or changes dimension.
+     *
+     * @return {@code false} when the event was cancelled
+     */
+    private boolean refreshAnchor(ServerLevel level)
+    {
+        ServerPlayer anchorPlayer = this.anchorPlayer();
+        if (anchorPlayer != null && anchorPlayer.level() == level)
+        {
+            this.center = anchorPlayer.position();
+            return true;
+        }
+
+        UUID heir = this.findInheritor(level);
+        if (heir == null)
+        {
+            LOGGER.info("No valid player within range, the swarm is cancelled");
+            this.cancelSwarm();
+            return false;
+        }
+
+        this.anchor = heir;
+        ServerPlayer heirPlayer = this.anchorPlayer();
+        if (heirPlayer != null)
+        {
+            this.center = heirPlayer.position();
+        }
+        return true;
+    }
+
+    @Nullable
+    private UUID findInheritor(ServerLevel level)
+    {
+        double max = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get();
+        double maxSqr = max * max;
+        UUID best = null;
+        double bestDistance = Double.MAX_VALUE;
+
+        for (ServerPlayer player : level.players())
+        {
+            if (RockAndStoneConfig.EXCLUDE_CREATIVE_AND_SPECTATOR.get() && (player.isCreative() || player.isSpectator()))
+            {
+                continue;
+            }
+            double distance = player.position().distanceToSqr(this.center);
+            if (distance > maxSqr || distance >= bestDistance)
+            {
+                continue;
+            }
+            bestDistance = distance;
+            best = player.getUUID();
+        }
+        return best;
+    }
+
+    private void beginWave(int wave)
+    {
+        ServerLevel level = this.swarmLevel();
+        if (level == null)
+        {
+            this.cancelSwarm();
+            return;
+        }
+
+        this.currentWave = wave;
+        if (wave >= this.totalWaves)
+        {
+            // The cooldown starts when the "almost done" announcement is played.
+            this.lastSwarmEndTick = this.server.getTickCount();
+            SwarmBroadcast.send(level, SwarmBroadcast.finalWave());
+        }
+
+        this.state = State.GENERATING;
+        int planned = this.spawner.startWave(level, this.center, this.anchorPlayer(), this.aliveCount(level), this.random);
+        LOGGER.info("Swarm wave {}/{} planned {} creatures", wave, this.totalWaves, planned);
+
+        if (!this.spawner.isGenerating())
+        {
+            this.onWaveSpawned(level);
+        }
+    }
+
+    private void onWaveSpawned(ServerLevel level)
+    {
+        this.waveAliveAtStart = this.aliveCount(level);
+        if (this.currentWave >= this.totalWaves)
+        {
+            this.state = State.WAITING_CLEAR;
+            this.stateTimer = 0;
+            return;
+        }
+        this.state = State.WAVE_INTERVAL;
+        this.stateTimer = waveIntervalTicks();
+    }
+
+    private void updateWaveInterval(ServerLevel level)
+    {
+        if (this.waveAliveAtStart <= 0)
+        {
+            return;
+        }
+        int alive = this.aliveCount(level);
+        int threshold = RockAndStoneConfig.WAVE_CLEAR_THRESHOLD_PERCENT.get();
+        if (alive > 0 && alive * 100 < this.waveAliveAtStart * threshold)
+        {
+            int shortened = Math.max(1, waveIntervalTicks() * RockAndStoneConfig.WAVE_INTERVAL_SHORTEN_PERCENT.get() / 100);
+            if (this.stateTimer > shortened)
+            {
+                this.stateTimer = shortened;
+            }
+        }
+    }
+
+    private void startSwarm(ServerLevel level, Vec3 center, UUID anchorId, boolean forced)
+    {
+        this.active = true;
+        this.state = State.WARNING;
+        this.stateTimer = forced ? 0 : this.randomBetween(10, 15) * TICKS_PER_SECOND;
+        this.currentWave = 0;
+        this.totalWaves = this.randomBetween(RockAndStoneConfig.WAVES_MIN.get(), RockAndStoneConfig.WAVES_MAX.get());
+        this.waveAliveAtStart = 0;
+        this.levelKey = level.dimension();
+        this.center = center;
+        this.anchor = anchorId;
+        this.spawner.clear();
+        this.lastSwarmDay = this.server.overworld().getDayTime() / DAY_LENGTH;
+        this.aliveCacheUntil = 0L;
+
+        SwarmBroadcast.send(level, SwarmBroadcast.randomWarning(this.random));
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.RAID_HORN.get(), SoundSource.HOSTILE, 1.0F, 1.0F);
+
+        LOGGER.info("Glyphid swarm started in {} with {} waves (forced: {})",
+                level.dimension().location(), this.totalWaves, forced);
+    }
+
+    private void finishSwarm()
+    {
+        this.active = false;
+        this.state = State.IDLE;
+        this.spawner.clear();
+        this.judgeTicks.clear();
+        this.x = 0;
+        LOGGER.info("Glyphid swarm finished");
+    }
+
+    /**
+     * Cancels the event and removes the creatures that were already spawned, so that no persistent
+     * leftovers stay in the world.
+     */
+    private void cancelSwarm()
+    {
+        int cleaned = killSwarmCreatures(this.server);
+        this.active = false;
+        this.state = State.IDLE;
+        this.spawner.clear();
+        this.judgeTicks.clear();
+        this.x = 0;
+        this.lastSwarmEndTick = this.server.getTickCount();
+        LOGGER.info("Glyphid swarm cancelled, {} creatures removed", cleaned);
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    @Nullable
+    private ServerLevel swarmLevel()
+    {
+        return this.levelKey == null ? null : this.server.getLevel(this.levelKey);
+    }
+
+    @Nullable
+    private ServerPlayer anchorPlayer()
+    {
+        return this.anchor == null ? null : this.server.getPlayerList().getPlayer(this.anchor);
+    }
+
+    private int aliveCount(ServerLevel level)
+    {
+        long now = this.server.getTickCount();
+        if (now < this.aliveCacheUntil)
+        {
+            return this.cachedAlive;
+        }
+
+        double radius = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get() + 64.0D;
+        AABB area = new AABB(this.center, this.center).inflate(radius);
+        this.cachedAlive = level
+                .getEntitiesOfClass(Spider.class, area, spider -> spider.isAlive() && spider.getTags().contains(SWARM_TAG))
+                .size();
+        this.aliveCacheUntil = now + ALIVE_CACHE_TICKS;
+        return this.cachedAlive;
+    }
+
+    private static int killSwarmCreatures(MinecraftServer server)
+    {
+        List<Spider> targets = new ArrayList<>();
+        for (ServerLevel level : server.getAllLevels())
+        {
+            for (Entity entity : level.getAllEntities())
+            {
+                if (entity instanceof Spider spider && spider.getTags().contains(SWARM_TAG))
+                {
+                    targets.add(spider);
+                }
+            }
+        }
+        for (Spider spider : targets)
+        {
+            spider.kill();
+        }
+        return targets.size();
+    }
+
+    private boolean canJudgeNow()
+    {
+        if (RockAndStoneConfig.ONE_SWARM_PER_GAME_DAY.get())
+        {
+            long day = this.server.overworld().getDayTime() / DAY_LENGTH;
+            if (day == this.lastSwarmDay)
+            {
+                return false;
+            }
+        }
+        return this.server.getTickCount() - this.lastSwarmEndTick >= cooldownTicks();
+    }
+
+    /**
+     * @return the anchor that should keep the shared {@code x}, or the best new candidate
+     */
+    @Nullable
+    private UUID pickAnchor()
+    {
+        if (this.anchor != null)
+        {
+            ServerPlayer current = this.anchorPlayer();
+            if (current != null && this.isUnderground(current)
+                    && this.undergroundTicks.getOrDefault(this.anchor, 0) >= minUndergroundTicks())
+            {
+                return this.anchor;
+            }
+        }
+
+        UUID best = null;
+        int bestTicks = -1;
+        for (ServerPlayer player : this.server.getPlayerList().getPlayers())
+        {
+            if (!this.isUnderground(player))
+            {
+                continue;
+            }
+            int ticks = this.undergroundTicks.getOrDefault(player.getUUID(), 0);
+            if (ticks < minUndergroundTicks() || ticks <= bestTicks)
+            {
+                continue;
+            }
+            bestTicks = ticks;
+            best = player.getUUID();
+        }
+        return best;
+    }
+
+    private boolean isUnderground(ServerPlayer player)
+    {
+        if (RockAndStoneConfig.ONLY_OVERWORLD.get() && player.level().dimension() != Level.OVERWORLD)
+        {
+            return false;
+        }
+        if (player.getY() >= RockAndStoneConfig.MAX_Y.get())
+        {
+            return false;
+        }
+        if (RockAndStoneConfig.EXCLUDE_CREATIVE_AND_SPECTATOR.get() && (player.isCreative() || player.isSpectator()))
+        {
+            return false;
+        }
+        return !RockAndStoneConfig.REQUIRE_ROOF.get() || this.hasRoof(player);
+    }
+
+    private boolean hasRoof(ServerPlayer player)
+    {
+        ServerLevel level = player.serverLevel();
+        int top = level.getMaxBuildHeight();
+        BlockPos.MutableBlockPos pos = player.blockPosition().mutable();
+
+        for (int y = pos.getY() + 1; y < top; y++)
+        {
+            pos.setY(y);
+            if (!level.getBlockState(pos).isAir())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int randomBetween(int min, int max)
+    {
+        return min >= max ? min : min + this.random.nextInt(max - min + 1);
+    }
+
+    private static int scanIntervalTicks()
+    {
+        return RockAndStoneConfig.SCAN_INTERVAL_SECONDS.get() * TICKS_PER_SECOND;
+    }
+
+    private static int minUndergroundTicks()
+    {
+        return RockAndStoneConfig.MIN_UNDERGROUND_SECONDS.get() * TICKS_PER_SECOND;
+    }
+
+    private static int firstJudgeDelayTicks()
+    {
+        return RockAndStoneConfig.FIRST_JUDGE_DELAY_SECONDS.get() * TICKS_PER_SECOND;
+    }
+
+    private static int judgeIntervalTicks()
+    {
+        return RockAndStoneConfig.JUDGE_INTERVAL_SECONDS.get() * TICKS_PER_SECOND;
+    }
+
+    private static int cooldownTicks()
+    {
+        return RockAndStoneConfig.COOLDOWN_SECONDS.get() * TICKS_PER_SECOND;
+    }
+
+    private static int waveIntervalTicks()
+    {
+        return RockAndStoneConfig.WAVE_INTERVAL_SECONDS.get() * TICKS_PER_SECOND;
+    }
+
+    private enum State
+    {
+        IDLE,
+        WARNING,
+        GENERATING,
+        WAVE_INTERVAL,
+        WAITING_CLEAR
+    }
+}

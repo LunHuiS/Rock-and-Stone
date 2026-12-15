@@ -1,0 +1,405 @@
+package com.rockandstone.swarm;
+
+import com.rockandstone.config.RockAndStoneConfig;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
+
+/**
+ * Patch based spawn logic of one wave.
+ * <p>
+ * A wave is not spawned in one go: several patches are selected around the anchor, every patch gets a
+ * weight share of the wave budget and the individual creatures are spread over the configured spawn
+ * window. Every creature is telegraphed by dust particles a couple of seconds before it appears.
+ */
+public final class SwarmSpawner
+{
+    private static final Vector3f PARTICLE_BLACK = new Vector3f(0.02F, 0.02F, 0.02F);
+    private static final Vector3f PARTICLE_GRAY = new Vector3f(0.35F, 0.35F, 0.35F);
+    private static final float PARTICLE_SCALE = 1.0F;
+    private static final int PARTICLE_COUNT = 12;
+
+    /** Particle modes: black only, gray only, black and gray mixed. */
+    private static final int MODE_BLACK = 0;
+    private static final int MODE_GRAY = 1;
+    private static final int MODE_MIXED = 2;
+
+    private static final double EPSILON = 1.0E-6D;
+
+    private final List<PlannedSpawn> planned = new ArrayList<>();
+
+    /**
+     * @return {@code true} while creatures of the current wave are still waiting for their spawn tick
+     */
+    public boolean isGenerating()
+    {
+        return !this.planned.isEmpty();
+    }
+
+    /**
+     * Drops all pending spawns.
+     */
+    public void clear()
+    {
+        this.planned.clear();
+    }
+
+    /**
+     * Plans one wave.
+     *
+     * @return the amount of creatures that were scheduled (0 when the budget or the space is exhausted)
+     */
+    public int startWave(ServerLevel level, Vec3 center, ServerPlayer anchor, int aliveSwarm, RandomSource random)
+    {
+        double weightMin = RockAndStoneConfig.WEIGHT_BUDGET_MIN.get();
+        double weightMax = RockAndStoneConfig.WEIGHT_BUDGET_MAX.get();
+        double budget = weightMin + random.nextDouble() * Math.max(0.0D, weightMax - weightMin);
+
+        int nearbyPlayers = countPlayers(level, center);
+        double bonus = Math.min(
+                1.0D + RockAndStoneConfig.PLAYER_BONUS_PER_EXTRA.get() * (nearbyPlayers - 1),
+                RockAndStoneConfig.PLAYER_BONUS_CAP.get());
+        double totalWeight = budget * bonus;
+
+        int capLeft = RockAndStoneConfig.SAME_SCREEN_CAP.get() - aliveSwarm;
+        if (capLeft <= 0)
+        {
+            return 0;
+        }
+
+        int patchesMin = RockAndStoneConfig.PATCHES_MIN.get();
+        int patchesMax = Math.max(patchesMin, RockAndStoneConfig.PATCHES_MAX.get());
+        int requestedPatches = patchesMin + random.nextInt(patchesMax - patchesMin + 1);
+        int affordablePatches = (int) Math.floor(totalWeight / RockAndStoneConfig.MIN_WEIGHT_PER_PATCH.get());
+        int patchCount = Math.min(requestedPatches, Math.min(affordablePatches, capLeft));
+        if (patchCount <= 0)
+        {
+            return 0;
+        }
+
+        List<Vec3> patchCenters = pickPatchCenters(level, center, anchor, patchCount, random);
+        if (patchCenters.isEmpty())
+        {
+            return 0;
+        }
+
+        double spiderWeight = RockAndStoneConfig.SPIDER_WEIGHT.get();
+        double caveSpiderWeight = RockAndStoneConfig.CAVE_SPIDER_WEIGHT.get();
+        double cheapest = Math.min(spiderWeight, caveSpiderWeight);
+        long spawnWindowTicks = RockAndStoneConfig.SPAWN_WINDOW_SECONDS.get() * 20L;
+        long now = level.getGameTime();
+
+        double remaining = totalWeight;
+        int plannedCount = 0;
+
+        for (int index = 0; index < patchCenters.size(); index++)
+        {
+            if (remaining < cheapest - EPSILON || plannedCount >= capLeft)
+            {
+                break;
+            }
+
+            double share = index == patchCenters.size() - 1
+                    ? remaining
+                    : Math.min(remaining, Math.max(RockAndStoneConfig.MIN_WEIGHT_PER_PATCH.get(), totalWeight / patchCenters.size()));
+            if (share < cheapest - EPSILON)
+            {
+                continue;
+            }
+
+            double spent = 0.0D;
+            while (spent < share - EPSILON && plannedCount < capLeft && remaining > EPSILON)
+            {
+                boolean caveSpider = random.nextBoolean();
+                double cost = caveSpider ? caveSpiderWeight : spiderWeight;
+                if (cost > share - spent + EPSILON)
+                {
+                    caveSpider = !caveSpider;
+                    cost = caveSpider ? caveSpiderWeight : spiderWeight;
+                    if (cost > share - spent + EPSILON)
+                    {
+                        break;
+                    }
+                }
+
+                Vec3 position = findSpawnPosition(level, patchCenters.get(index), random);
+                spent += cost;
+                remaining -= cost;
+
+                if (position == null)
+                {
+                    // No legal position: the weight of this creature is discarded.
+                    continue;
+                }
+
+                long spawnTick = now + random.nextInt((int) Math.max(1L, spawnWindowTicks));
+                int particleMode = random.nextInt(3);
+                this.planned.add(new PlannedSpawn(spawnTick, position, caveSpider, particleMode));
+                plannedCount++;
+            }
+        }
+
+        return plannedCount;
+    }
+
+    /**
+     * Advances all pending spawns: emits the pre-warning particles and spawns the due creatures.
+     */
+    public void tick(ServerLevel level)
+    {
+        if (this.planned.isEmpty())
+        {
+            return;
+        }
+
+        long now = level.getGameTime();
+        long lead = RockAndStoneConfig.PARTICLE_LEAD_SECONDS.get() * 20L;
+
+        Iterator<PlannedSpawn> iterator = this.planned.iterator();
+        while (iterator.hasNext())
+        {
+            PlannedSpawn spawn = iterator.next();
+
+            if (!spawn.particlesSent && now >= spawn.spawnTick - lead)
+            {
+                emitParticles(level, spawn);
+                spawn.particlesSent = true;
+            }
+
+            if (now >= spawn.spawnTick)
+            {
+                spawnCreature(level, spawn);
+                iterator.remove();
+            }
+        }
+    }
+
+    private void emitParticles(ServerLevel level, PlannedSpawn spawn)
+    {
+        double x = spawn.position.x;
+        double y = spawn.position.y + 0.5D;
+        double z = spawn.position.z;
+
+        if (spawn.particleMode == MODE_BLACK || spawn.particleMode == MODE_MIXED)
+        {
+            level.sendParticles(new DustParticleOptions(PARTICLE_BLACK, PARTICLE_SCALE),
+                    x, y, z, PARTICLE_COUNT, 0.3D, 0.4D, 0.3D, 0.0D);
+        }
+        if (spawn.particleMode == MODE_GRAY || spawn.particleMode == MODE_MIXED)
+        {
+            level.sendParticles(new DustParticleOptions(PARTICLE_GRAY, PARTICLE_SCALE),
+                    x, y, z, PARTICLE_COUNT, 0.3D, 0.4D, 0.3D, 0.0D);
+        }
+    }
+
+    private void spawnCreature(ServerLevel level, PlannedSpawn spawn)
+    {
+        EntityType<? extends Spider> type = spawn.caveSpider ? EntityType.CAVE_SPIDER : EntityType.SPIDER;
+        Spider spider = type.create(level);
+        if (spider == null)
+        {
+            return;
+        }
+
+        spider.moveTo(spawn.position.x, spawn.position.y, spawn.position.z,
+                level.getRandom().nextFloat() * 360.0F, 0.0F);
+        spider.setPersistenceRequired();
+        spider.addTag(SwarmManager.SWARM_TAG);
+        level.addFreshEntity(spider);
+    }
+
+    /**
+     * Selects the scatter centers of the wave. The first center is preferably outside of the anchor
+     * view; when no such position can be found the restriction is dropped.
+     */
+    private List<Vec3> pickPatchCenters(ServerLevel level, Vec3 center, ServerPlayer anchor, int patches, RandomSource random)
+    {
+        List<Vec3> result = new ArrayList<>();
+        double minPatchDistance = RockAndStoneConfig.PATCH_MIN_DISTANCE.get();
+
+        for (int index = 0; index < patches; index++)
+        {
+            Vec3 chosen = null;
+            boolean requireHidden = index == 0 && anchor != null;
+
+            for (int attempt = 0; attempt < 40 && chosen == null; attempt++)
+            {
+                Vec3 candidate = randomPointAround(level, center, random);
+                if (candidate == null || isTooClose(candidate, result, minPatchDistance))
+                {
+                    continue;
+                }
+                if (requireHidden && isInView(anchor, candidate))
+                {
+                    continue;
+                }
+                chosen = candidate;
+            }
+
+            if (chosen == null)
+            {
+                for (int attempt = 0; attempt < 60 && chosen == null; attempt++)
+                {
+                    Vec3 candidate = randomPointAround(level, center, random);
+                    if (candidate == null || isTooClose(candidate, result, minPatchDistance))
+                    {
+                        continue;
+                    }
+                    chosen = candidate;
+                }
+            }
+
+            if (chosen == null)
+            {
+                break;
+            }
+            result.add(chosen);
+        }
+
+        return result;
+    }
+
+    /**
+     * @return a legal position in the ring around the anchor, or {@code null} when none was found
+     */
+    private Vec3 randomPointAround(ServerLevel level, Vec3 center, RandomSource random)
+    {
+        double minDistance = RockAndStoneConfig.MIN_DISTANCE_FROM_PLAYER.get();
+        double maxDistance = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get();
+        double distance = minDistance + random.nextDouble() * Math.max(0.0D, maxDistance - minDistance);
+        double angle = random.nextDouble() * Math.PI * 2.0D;
+        double x = center.x + Math.cos(angle) * distance;
+        double z = center.z + Math.sin(angle) * distance;
+
+        if (!level.getChunkSource().hasChunk(SectionPos.blockToSectionCoord(Mth.floor(x)), SectionPos.blockToSectionCoord(Mth.floor(z))))
+        {
+            return null;
+        }
+
+        int baseY = Mth.floor(center.y) + random.nextInt(17) - 8;
+        for (int offset = 0; offset <= 12; offset++)
+        {
+            int y = baseY + (offset % 2 == 0 ? offset / 2 : -(offset + 1) / 2);
+            BlockPos pos = BlockPos.containing(x, y, z);
+            if (!level.hasChunkAt(pos) || !isClear(level, pos))
+            {
+                continue;
+            }
+            return Vec3.atBottomCenterOf(pos);
+        }
+
+        return null;
+    }
+
+    /**
+     * @return a legal position inside the patch spread, or {@code null} when none was found
+     */
+    private Vec3 findSpawnPosition(ServerLevel level, Vec3 patchCenter, RandomSource random)
+    {
+        int spread = RockAndStoneConfig.PATCH_SPREAD_BLOCKS.get();
+        int radius = spread / 2;
+
+        for (int attempt = 0; attempt < 16; attempt++)
+        {
+            int x = Mth.floor(patchCenter.x) + random.nextInt(spread + 1) - radius;
+            int z = Mth.floor(patchCenter.z) + random.nextInt(spread + 1) - radius;
+            int y = Mth.floor(patchCenter.y) + random.nextInt(5) - 2;
+
+            BlockPos pos = new BlockPos(x, y, z);
+            if (!level.hasChunkAt(pos) || !isClear(level, pos))
+            {
+                continue;
+            }
+            return Vec3.atBottomCenterOf(pos);
+        }
+
+        return null;
+    }
+
+    /**
+     * A spawn position needs a 3×3 horizontal area and 2 blocks of height that are completely air.
+     */
+    private boolean isClear(ServerLevel level, BlockPos pos)
+    {
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                for (int dy = 0; dy <= 1; dy++)
+                {
+                    if (!level.getBlockState(pos.offset(dx, dy, dz)).isAir())
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean isTooClose(Vec3 candidate, List<Vec3> existing, double minDistance)
+    {
+        double minSqr = minDistance * minDistance;
+        for (Vec3 other : existing)
+        {
+            if (candidate.distanceToSqr(other) < minSqr)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isInView(ServerPlayer player, Vec3 point)
+    {
+        Vec3 toPoint = point.subtract(player.getEyePosition());
+        if (toPoint.lengthSqr() < 1.0E-4D)
+        {
+            return true;
+        }
+        return toPoint.normalize().dot(player.getViewVector(1.0F)) > 0.4D;
+    }
+
+    private int countPlayers(ServerLevel level, Vec3 center)
+    {
+        double max = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get();
+        double maxSqr = max * max;
+        int count = 0;
+        for (ServerPlayer player : level.players())
+        {
+            if (player.position().distanceToSqr(center) <= maxSqr)
+            {
+                count++;
+            }
+        }
+        return Math.max(1, count);
+    }
+
+    private static final class PlannedSpawn
+    {
+        private final long spawnTick;
+        private final Vec3 position;
+        private final boolean caveSpider;
+        private final int particleMode;
+        private boolean particlesSent;
+
+        private PlannedSpawn(long spawnTick, Vec3 position, boolean caveSpider, int particleMode)
+        {
+            this.spawnTick = spawnTick;
+            this.position = position;
+            this.caveSpider = caveSpider;
+            this.particleMode = particleMode;
+        }
+    }
+}
