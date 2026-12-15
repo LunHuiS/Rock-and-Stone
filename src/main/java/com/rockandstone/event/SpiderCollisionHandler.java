@@ -65,9 +65,12 @@ public final class SpiderCollisionHandler
         }
         Scoreboard scoreboard = level.getScoreboard();
         PlayerTeam team = scoreboard.getPlayerTeam(TEAM_NAME);
-        if (team != null)
+        String id = spider.getStringUUID();
+        // The entity may already have been removed (death followed by an unload), and removing an
+        // entry that is not part of the team throws.
+        if (team != null && team.getPlayers().contains(id))
         {
-            scoreboard.removePlayerFromTeam(spider.getStringUUID(), team);
+            scoreboard.removePlayerFromTeam(id, team);
         }
     }
 }
