@@ -2,9 +2,9 @@ package com.rockandstone.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.rockandstone.RockAndStoneMod;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -14,11 +14,15 @@ import net.minecraftforge.fml.common.Mod;
  * Renders a ceiling crawling spider upside down.
  * <p>
  * Crawling spiders have gravity disabled ({@link net.minecraft.world.entity.Entity#isNoGravity()}),
- * which is synced to the client, so the flipped model can be applied without any extra packet.
+ * which is synced to the client, and the ceiling contact is measured with the collision shapes of the
+ * hitbox, so the flipped model is applied without any extra packet.
  */
 @Mod.EventBusSubscriber(modid = RockAndStoneMod.MOD_ID, value = Dist.CLIENT)
 public final class SpiderCeilingRenderHandler
 {
+    /** Same probe distance that the server uses to detect a ceiling in contact. */
+    private static final double CEILING_PROBE_OFFSET = 0.06D;
+
     private SpiderCeilingRenderHandler()
     {
     }
@@ -53,7 +57,7 @@ public final class SpiderCeilingRenderHandler
         {
             return false;
         }
-        BlockPos pos = BlockPos.containing(entity.getX(), entity.getBoundingBox().maxY + 0.15D, entity.getZ());
-        return !entity.level().getBlockState(pos).isAir();
+        AABB probe = entity.getBoundingBox().move(0.0D, CEILING_PROBE_OFFSET, 0.0D);
+        return entity.level().getBlockCollisions(entity, probe).iterator().hasNext();
     }
 }

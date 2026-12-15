@@ -1,7 +1,7 @@
 package com.rockandstone.entity;
 
 import java.util.EnumSet;
-import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -15,11 +15,11 @@ import net.minecraft.world.phys.Vec3;
  * melee goal and sprints toward the target; once the target is close enough the goal releases the
  * MOVE / LOOK flags again so that the vanilla melee goal takes over.
  * <p>
- * Surface pursuit: when the normal path finder cannot reach the target (dead end, overhang, wall)
- * the goal switches the mob into surface mode. Gravity is disabled while the mob touches a wall or a
- * ceiling, the mob hauls itself up walls, crawls along ceilings and drops back down, so it can follow
- * the player over any connected block surface. The client renders the model upside down while it
- * crawls on a ceiling, which makes the flipped terrain look like a normal floor.
+ * Surface mode: as soon as the mob touches a block surface (wall, ceiling, floor) while it cannot
+ * reach the target by normal path finding, it sticks to that surface: gravity is disabled and the mob
+ * crawls over the blocks. A ceiling is handled exactly like a floor - the mob hangs below it, climbs
+ * up walls, crawls along ceilings and drops back down when it is above the target. The client renders
+ * the model flipped while the mob hangs below a ceiling.
  */
 public class SpiderChargeGoal extends Goal
 {
@@ -27,7 +27,7 @@ public class SpiderChargeGoal extends Goal
     private static final double CHARGE_DISTANCE = 16.0D;
     private static final double CHARGE_DISTANCE_SQR = CHARGE_DISTANCE * CHARGE_DISTANCE;
 
-    /** Path recalculation interval while charging. */
+    /** Path recalculation interval while charging and crawling. */
     private static final int PATH_RECALC_TICKS = 10;
 
     /** Distance at which the mob lets go and the melee goal takes over. */
@@ -37,7 +37,7 @@ public class SpiderChargeGoal extends Goal
     /** Vertical speed while climbing a wall. */
     private static final double CLIMB_SPEED = 0.2D;
 
-    /** Small upward speed that keeps the mob glued to a ceiling while crawling. */
+    /** Small upward speed that keeps the mob glued to a ceiling. */
     private static final double STICK_SPEED = 0.03D;
 
     /** Downward speed used to crawl down a wall or to drop onto the target. */
@@ -55,8 +55,11 @@ public class SpiderChargeGoal extends Goal
     /** Vertical distance at which the mob starts climbing instead of crawling. */
     private static final double CLIMB_THRESHOLD = 0.8D;
 
-    /** Distance above the hitbox that is checked for a ceiling. */
-    private static final double CEILING_CHECK_OFFSET = 0.1D;
+    /** Distance used to probe for touching blocks. */
+    private static final double CONTACT_OFFSET = 0.06D;
+
+    /** Distance above the hitbox that is used to detect a ceiling in contact. */
+    private static final double CEILING_PROBE_OFFSET = 0.06D;
 
     private final Mob mob;
     private final double speedModifier;
@@ -106,8 +109,8 @@ public class SpiderChargeGoal extends Goal
         }
 
         // Close range: only take over when the vanilla melee goal cannot reach the player.
-        return (this.mob.horizontalCollision || (!this.mob.onGround() && this.ceilingAbove()))
-                && this.mob.getNavigation().isDone();
+        boolean blocked = this.mob.horizontalCollision || this.ceilingTouching();
+        return blocked && this.mob.getNavigation().isDone();
     }
 
     @Override
@@ -152,8 +155,7 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
-        // Track the distance to the target: no progress over a short time means the mob is stuck
-        // (head bump, dead end, overhang) and has to crawl over the blocks.
+        // No progress over a short time means the mob is stuck (head bump, dead end, overhang).
         double distanceSqr = this.mob.distanceToSqr(target);
         if (distanceSqr < this.lastDistanceSqr - 0.25D)
         {
@@ -192,7 +194,7 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
-     * @return {@code true} when the path finder cannot help and the mob has to crawl over the blocks
+     * @return {@code true} when the mob touches a wall or a ceiling, or when it made no progress
      */
     private boolean shouldEnterSurfaceMode()
     {
@@ -200,11 +202,7 @@ public class SpiderChargeGoal extends Goal
         {
             return false;
         }
-        if (this.mob.horizontalCollision || (!this.mob.onGround() && this.ceilingAbove()))
-        {
-            return true;
-        }
-        return this.stuckTicks >= STUCK_TICKS;
+        return this.ceilingTouching() || this.mob.horizontalCollision || this.stuckTicks >= STUCK_TICKS;
     }
 
     private void beginSurfaceMode()
@@ -243,30 +241,38 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
-        if (this.anchored())
+        // Sticky surface: while the mob touches any block it ignores gravity, so it can not slip off
+        // a wall or a ceiling on its own.
+        boolean attached = this.touchingBlock();
+        this.mob.setNoGravity(attached);
+
+        if (attached)
         {
-            this.mob.setNoGravity(true);
             double dy = target.getY() - this.mob.getY();
+            boolean ceiling = this.ceilingTouching();
             double vertical;
-            if (dy > CLIMB_THRESHOLD)
+
+            if (dy > CLIMB_THRESHOLD && (this.mob.horizontalCollision || ceiling))
             {
+                // Haul itself up the wall (or along the ceiling towards a higher target).
                 vertical = CLIMB_SPEED;
             }
-            else if (this.horizontalDistanceSqr(target) > DROP_DISTANCE_SQR)
+            else if (ceiling && this.horizontalDistanceSqr(target) > DROP_DISTANCE_SQR)
             {
+                // Crawl along the ceiling, the ceiling is handled as the floor.
                 vertical = STICK_SPEED;
             }
-            else
+            else if (dy < -1.5D)
             {
                 vertical = -DESCEND_SPEED;
             }
+            else
+            {
+                vertical = 0.0D;
+            }
+
             Vec3 motion = this.mob.getDeltaMovement();
             this.mob.setDeltaMovement(motion.x, vertical, motion.z);
-        }
-        else
-        {
-            // Nothing to hold on to: fall back to normal gravity while still steering toward the target.
-            this.mob.setNoGravity(false);
         }
 
         if (--this.surfaceRecalc <= 0)
@@ -280,18 +286,31 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
-     * @return {@code true} while the mob touches a wall or a ceiling
+     * @return {@code true} while any block touches the hitbox (wall, ceiling or floor)
      */
-    private boolean anchored()
-    {
-        return this.mob.horizontalCollision || this.ceilingAbove();
-    }
-
-    private boolean ceilingAbove()
+    private boolean touchingBlock()
     {
         AABB box = this.mob.getBoundingBox();
-        BlockPos pos = BlockPos.containing(this.mob.getX(), box.maxY + CEILING_CHECK_OFFSET, this.mob.getZ());
-        return !this.mob.level().getBlockState(pos).isAir();
+        for (Direction direction : Direction.values())
+        {
+            AABB probe = box.move(direction.getStepX() * CONTACT_OFFSET,
+                    direction.getStepY() * CONTACT_OFFSET,
+                    direction.getStepZ() * CONTACT_OFFSET);
+            if (this.mob.level().getBlockCollisions(this.mob, probe).iterator().hasNext())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return {@code true} when the head touches a block above, which is then treated as the floor
+     */
+    private boolean ceilingTouching()
+    {
+        AABB probe = this.mob.getBoundingBox().move(0.0D, CEILING_PROBE_OFFSET, 0.0D);
+        return this.mob.level().getBlockCollisions(this.mob, probe).iterator().hasNext();
     }
 
     private double horizontalDistanceSqr(LivingEntity target)
