@@ -74,6 +74,12 @@ public class SpiderChargeGoal extends Goal
     /** Directions tested when the mob has to leave fire or lava. */
     private static final int ESCAPE_STEPS = 16;
 
+    /** Hazards closer than this are ignored while escaping, the mob has to leave them first. */
+    private static final double ESCAPE_IGNORE_RANGE = 1.5D;
+
+    /** Lava halves the horizontal movement every tick, so the escape speed is scaled up inversely. */
+    private static final double LAVA_SPEED_COMPENSATION = 2.0D;
+
     /** Weight of the direction toward the target when the upward bias is applied. */
     private static final double PATH_WEIGHT = 2.0D;
 
@@ -258,6 +264,11 @@ public class SpiderChargeGoal extends Goal
             // Fluid physics damp every axis by 0.8 per tick, compensate so the mob keeps its speed.
             motion = motion.scale(WATER_SPEED_COMPENSATION);
         }
+        else if (this.mob.isInLava())
+        {
+            // Lava halves the horizontal speed every tick: compensate, escaping must be as fast as a charge.
+            motion = new Vec3(motion.x * LAVA_SPEED_COMPENSATION, motion.y, motion.z * LAVA_SPEED_COMPENSATION);
+        }
         this.mob.setDeltaMovement(motion);
 
         if (direction.x != 0.0D || direction.z != 0.0D)
@@ -401,7 +412,7 @@ public class SpiderChargeGoal extends Goal
         for (int i = 0; i < ESCAPE_STEPS; i++)
         {
             Vec3 candidate = rotateAround(axis, normal, Math.PI * 2.0D * i / ESCAPE_STEPS);
-            if (!this.pathHasHazard(candidate, normal))
+            if (!this.pathHasHazard(candidate, normal, ESCAPE_IGNORE_RANGE))
             {
                 return candidate;
             }
@@ -441,11 +452,19 @@ public class SpiderChargeGoal extends Goal
      */
     private boolean pathHasHazard(Vec3 direction, Vec3 normal)
     {
+        return this.pathHasHazard(direction, normal, PATH_STEP);
+    }
+
+    /**
+     * @param from distance at which the scan starts, used to ignore the hazard the mob already stands in
+     */
+    private boolean pathHasHazard(Vec3 direction, Vec3 normal, double from)
+    {
         Vec3 start = this.mob.position();
         Vec3 side = normal.cross(direction);
         side = side.lengthSqr() < 1.0E-4D ? Vec3.ZERO : side.normalize().scale(SIDE_PROBE);
 
-        for (double step = PATH_STEP; step <= HAZARD_LOOKAHEAD; step += PATH_STEP)
+        for (double step = from; step <= HAZARD_LOOKAHEAD; step += PATH_STEP)
         {
             Vec3 center = start.add(direction.scale(step));
             if (this.isHazardAt(center) || this.isHazardAt(center.add(side)) || this.isHazardAt(center.subtract(side)))
