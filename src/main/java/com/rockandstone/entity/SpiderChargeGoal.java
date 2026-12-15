@@ -1,6 +1,8 @@
 package com.rockandstone.entity;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -63,8 +65,18 @@ public class SpiderChargeGoal extends Goal
     /** Ticks the ceiling bias stays active after the route was chosen. */
     private static final int CEILING_BIAS_TICKS = 120;
 
-    /** How far ahead the mob looks for fire and lava. */
-    private static final double HAZARD_LOOKAHEAD = 0.9D;
+    /** Points along the movement path that are checked against the hazards. */
+    private static final double[] PATH_SAMPLES = {0.6D, 1.2D, 1.8D};
+
+    /** Blocks of margin kept around every lava block. */
+    private static final int HAZARD_MARGIN = 1;
+
+    /** Radius and height of the hazard scan around the mob. */
+    private static final int HAZARD_SCAN_RADIUS = 3;
+    private static final int HAZARD_SCAN_HEIGHT = 2;
+
+    /** The hazard scan is cached for this many ticks. */
+    private static final int HAZARD_REFRESH_TICKS = 4;
 
     /** Angles that are tried when the intended direction leads into fire or lava. */
     private static final double[] AVOID_ANGLES = {45.0D, -45.0D, 90.0D, -90.0D, 135.0D, -135.0D};
@@ -85,6 +97,8 @@ public class SpiderChargeGoal extends Goal
     private int stallTicks;
     private double lastDistanceSqr = Double.MAX_VALUE;
     private int ceilingBias;
+    private List<BlockPos> nearbyHazards = List.of();
+    private int hazardRefresh;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -209,6 +223,7 @@ public class SpiderChargeGoal extends Goal
             direction = new Vec3(0.0D, 1.0D, 0.0D);
             this.ceilingBias = CEILING_BIAS_TICKS;
         }
+        this.refreshHazards();
         direction = this.avoidHazards(direction, normal);
         if (direction.lengthSqr() < 1.0E-6D)
         {
@@ -366,7 +381,13 @@ public class SpiderChargeGoal extends Goal
      */
     private Vec3 avoidHazards(Vec3 direction, Vec3 normal)
     {
-        if (this.isSafeStep(direction))
+        // Inside fire the mob must run straight out instead of hesitating in the flames.
+        if (this.nearbyHazards.isEmpty() || this.standingInFire())
+        {
+            return direction;
+        }
+
+        if (this.isClear(direction))
         {
             return direction;
         }
@@ -374,54 +395,87 @@ public class SpiderChargeGoal extends Goal
         for (double degrees : AVOID_ANGLES)
         {
             Vec3 candidate = rotateAround(direction, normal, Math.toRadians(degrees));
-            if (this.isSafeStep(candidate))
+            if (this.isClear(candidate))
             {
                 return candidate;
             }
         }
 
-        // Also try to back off when the mob already stands in a hazard.
-        Vec3 backwards = direction.scale(-1.0D);
-        return this.isSafeStep(backwards) ? backwards : Vec3.ZERO;
+        // Nothing around is better: keep going instead of standing still.
+        return direction;
     }
 
-    private boolean isSafeStep(Vec3 direction)
+    /**
+     * The mob deliberately keeps a margin around lava, so it starts to steer away while the hazard is
+     * still a few blocks ahead instead of reacting on the last tick.
+     */
+    private boolean isClear(Vec3 direction)
     {
-        Vec3 center = this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D);
-        Vec3[] samples = {
-                this.mob.position().add(direction.scale(HAZARD_LOOKAHEAD)),
-                center.add(direction.scale(HAZARD_LOOKAHEAD))
-        };
-        for (Vec3 sample : samples)
+        if (this.nearbyHazards.isEmpty())
         {
-            BlockPos pos = BlockPos.containing(sample);
-            if (this.isHazard(pos) || this.hasFlowingLavaNearby(pos))
+            return true;
+        }
+
+        for (double step : PATH_SAMPLES)
+        {
+            BlockPos pos = BlockPos.containing(this.mob.position().add(direction.scale(step)));
+            for (BlockPos hazard : this.nearbyHazards)
             {
-                return false;
+                if (Math.abs(pos.getX() - hazard.getX()) <= HAZARD_MARGIN
+                        && Math.abs(pos.getY() - hazard.getY()) <= HAZARD_MARGIN
+                        && Math.abs(pos.getZ() - hazard.getZ()) <= HAZARD_MARGIN)
+                {
+                    return false;
+                }
             }
         }
         return true;
     }
 
     /**
-     * Flowing lava keeps spreading, so it is avoided with a margin of one block instead of only when
-     * the mob is about to step into it.
+     * Refreshes the hazards around the mob. Cached because the scan is only needed every few ticks.
      */
-    private boolean hasFlowingLavaNearby(BlockPos pos)
+    private void refreshHazards()
     {
-        if (this.isFlowingLava(pos))
+        if (--this.hazardRefresh > 0)
         {
-            return true;
+            return;
         }
-        for (Direction direction : Direction.Plane.HORIZONTAL)
+        this.hazardRefresh = HAZARD_REFRESH_TICKS;
+
+        List<BlockPos> hazards = new ArrayList<>();
+        BlockPos center = this.mob.blockPosition();
+        for (int dx = -HAZARD_SCAN_RADIUS; dx <= HAZARD_SCAN_RADIUS; dx++)
         {
-            BlockPos neighbour = pos.relative(direction);
-            if (this.isFlowingLava(neighbour) || this.isFlowingLava(neighbour.above()))
+            for (int dy = -HAZARD_SCAN_HEIGHT; dy <= HAZARD_SCAN_HEIGHT; dy++)
             {
-                return true;
+                for (int dz = -HAZARD_SCAN_RADIUS; dz <= HAZARD_SCAN_RADIUS; dz++)
+                {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (this.isHazard(pos) || this.isFlowingLava(pos))
+                    {
+                        hazards.add(pos);
+                    }
+                }
             }
         }
-        return false;
+        this.nearbyHazards = hazards;
+    }
+
+    /**
+     * @return {@code true} while the mob stands in fire; the avoidance is skipped then, so the mob
+     * runs straight out instead of hesitating in the flames
+     */
+    private boolean standingInFire()
+    {
+        BlockPos pos = this.mob.blockPosition();
+        return this.isFire(this.mob.level().getBlockState(pos))
+                || this.isFire(this.mob.level().getBlockState(pos.above()));
+    }
+
+    private boolean isFire(BlockState state)
+    {
+        return state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE);
     }
 
     private boolean isFlowingLava(BlockPos pos)
