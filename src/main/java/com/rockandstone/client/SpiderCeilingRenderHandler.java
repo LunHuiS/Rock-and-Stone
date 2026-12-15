@@ -16,12 +16,15 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * Renders a surface climbing spider with its belly against the block it crawls on.
+ * Orients a surface climbing spider so that its belly lies flat on the block it crawls on.
  * <p>
  * The touched surface is detected from the collision shapes of the hitbox, exactly like the server
- * does, so no extra packet is needed: floor keeps the normal orientation, a wall rolls the model by
- * 90 degrees and a ceiling flips it by 180 degrees. A climbing spider therefore looks like it really
- * crawls up the wall instead of sliding along it.
+ * does, so no extra packet is needed. The model is rotated so that:
+ * <ul>
+ *     <li>the belly faces the touched surface (floor, wall or ceiling),</li>
+ *     <li>the head points along the movement direction inside that surface plane, which makes a wall
+ *     climb look like really crawling up the wall instead of sliding along it.</li>
+ * </ul>
  */
 @Mod.EventBusSubscriber(modid = RockAndStoneMod.MOD_ID, value = Dist.CLIENT)
 public final class SpiderCeilingRenderHandler
@@ -43,24 +46,26 @@ public final class SpiderCeilingRenderHandler
     @SubscribeEvent
     public static void onRenderLivingPre(RenderLivingEvent.Pre<?, ?> event)
     {
-        Vec3 normal = surfaceNormal(event.getEntity());
-        if (normal == null || normal.y < -0.5D)
+        Entity entity = event.getEntity();
+        Vec3 normal = surfaceNormal(entity);
+        if (normal == null)
         {
             return;
         }
 
+        double height = entity.getBbHeight();
         PoseStack poseStack = event.getPoseStack();
         poseStack.pushPose();
-        poseStack.translate(0.0D, event.getEntity().getBbHeight() / 2.0D, 0.0D);
-        poseStack.mulPose(rotationFor(normal));
-        poseStack.translate(0.0D, -event.getEntity().getBbHeight() / 2.0D, 0.0D);
+        // Rotate around the centre of the hitbox so the model stays inside its own collision box.
+        poseStack.translate(0.0D, height / 2.0D, 0.0D);
+        poseStack.mulPose(orientation(entity, normal));
+        poseStack.translate(0.0D, -height / 2.0D, 0.0D);
     }
 
     @SubscribeEvent
     public static void onRenderLivingPost(RenderLivingEvent.Post<?, ?> event)
     {
-        Vec3 normal = surfaceNormal(event.getEntity());
-        if (normal == null || normal.y < -0.5D)
+        if (surfaceNormal(event.getEntity()) == null)
         {
             return;
         }
@@ -78,21 +83,17 @@ public final class SpiderCeilingRenderHandler
             return null;
         }
 
+        boolean climbing = entity.getDeltaMovement().y > 0.02D;
+        boolean onFloor = touching(entity, Direction.DOWN);
+
         if (touching(entity, Direction.UP))
         {
             return CEILING_NORMAL;
         }
 
-        boolean climbing = entity.getDeltaMovement().y > 0.02D;
-        boolean onFloor = touching(entity, Direction.DOWN);
-
         for (Direction direction : HORIZONTALS)
         {
-            if (!touching(entity, direction))
-            {
-                continue;
-            }
-            if (climbing || !onFloor)
+            if (touching(entity, direction) && (climbing || !onFloor))
             {
                 return Vec3.atLowerCornerOf(direction.getNormal());
             }
@@ -111,22 +112,53 @@ public final class SpiderCeilingRenderHandler
     }
 
     /**
-     * Builds the rotation that turns the local up axis of the model towards the opposite of the
-     * surface normal, so that the belly faces the block.
+     * Builds the rotation that puts the belly on the surface and the head along the movement
+     * direction of the mob.
      */
-    private static Quaternionf rotationFor(Vec3 normal)
+    private static Quaternionf orientation(Entity entity, Vec3 normal)
     {
-        Vector3f from = new Vector3f(0.0F, 1.0F, 0.0F);
-        Vector3f to = new Vector3f((float) -normal.x, (float) -normal.y, (float) -normal.z);
-        Vector3f axis = from.cross(to, new Vector3f());
+        Vector3f surface = new Vector3f((float) normal.x, (float) normal.y, (float) normal.z).normalize();
+        // The model of a living entity is rendered upside down, so the local up axis has to point
+        // away from the surface.
+        Quaternionf belly = rotationFromUp(surface.negate(new Vector3f()));
+
+        // Forward vector of the model after the renderer applied its own body rotation.
+        float yawRadians = (float) Math.toRadians(entity.getYRot());
+        Vector3f forward = new Vector3f(Mth.sin(yawRadians), 0.0F, Mth.cos(yawRadians));
+        belly.transform(forward);
+
+        // Movement direction inside the surface plane.
+        Vec3 motion = entity.getDeltaMovement();
+        Vector3f desired = new Vector3f((float) motion.x, (float) motion.y, (float) motion.z);
+        desired.sub(surface.mul(desired.dot(surface), new Vector3f()));
+        if (desired.lengthSquared() < 1.0E-6F)
+        {
+            return belly;
+        }
+        desired.normalize();
+
+        Vector3f cross = forward.cross(desired, new Vector3f());
+        float sin = cross.dot(surface);
+        float cos = Mth.clamp(forward.dot(desired), -1.0F, 1.0F);
+        float angle = (float) Math.atan2(sin, cos);
+
+        Quaternionf spin = new Quaternionf().rotationAxis(angle, surface.x, surface.y, surface.z);
+        return spin.mul(belly);
+    }
+
+    private static Quaternionf rotationFromUp(Vector3f target)
+    {
+        Vector3f up = new Vector3f(0.0F, 1.0F, 0.0F);
+        Vector3f axis = up.cross(target, new Vector3f());
 
         if (axis.lengthSquared() < 1.0E-6F)
         {
-            // Already aligned (floor) or exactly opposite (ceiling).
-            return to.y < 0.0F ? new Quaternionf().rotationAxis((float) Math.PI, 1.0F, 0.0F, 0.0F) : new Quaternionf();
+            return target.y > 0.0F
+                    ? new Quaternionf()
+                    : new Quaternionf().rotationAxis((float) Math.PI, 1.0F, 0.0F, 0.0F);
         }
 
-        float angle = (float) Math.acos(Mth.clamp(from.dot(to), -1.0F, 1.0F));
+        float angle = (float) Math.acos(Mth.clamp(up.dot(target), -1.0F, 1.0F));
         axis.normalize();
         return new Quaternionf().rotationAxis(angle, axis.x, axis.y, axis.z);
     }
