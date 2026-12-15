@@ -1,9 +1,12 @@
 package com.rockandstone.entity;
 
 import java.util.EnumSet;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Charge AI of vanilla spiders and cave spiders.
@@ -11,6 +14,12 @@ import net.minecraft.world.entity.ai.goal.Goal;
  * While the current target is farther away than {@link #CHARGE_DISTANCE} blocks the mob ignores its
  * melee goal and sprints toward the target; once the target is close enough the goal releases the
  * MOVE / LOOK flags again so that the vanilla melee goal takes over.
+ * <p>
+ * Surface pursuit: when the normal path finder cannot reach the target (dead end, overhang, wall)
+ * the goal switches the mob into surface mode. Gravity is disabled while the mob touches a wall or a
+ * ceiling, the mob hauls itself up walls, crawls along ceilings and drops back down, so it can follow
+ * the player over any connected block surface. The client renders the model upside down while it
+ * crawls on a ceiling, which makes the flipped terrain look like a normal floor.
  */
 public class SpiderChargeGoal extends Goal
 {
@@ -21,9 +30,37 @@ public class SpiderChargeGoal extends Goal
     /** Path recalculation interval while charging. */
     private static final int PATH_RECALC_TICKS = 10;
 
+    /** Distance at which the mob lets go and the melee goal takes over. */
+    private static final double DROP_DISTANCE = 2.5D;
+    private static final double DROP_DISTANCE_SQR = DROP_DISTANCE * DROP_DISTANCE;
+
+    /** Vertical speed while climbing a wall. */
+    private static final double CLIMB_SPEED = 0.2D;
+
+    /** Small upward speed that keeps the mob glued to a ceiling while crawling. */
+    private static final double STICK_SPEED = 0.03D;
+
+    /** Downward speed used to crawl down a wall or to drop onto the target. */
+    private static final double DESCEND_SPEED = 0.2D;
+
+    /** Surface mode is abandoned after this many ticks, so normal path finding gets a chance again. */
+    private static final int MAX_SURFACE_TICKS = 600;
+
+    /** Cooldown after surface mode before it may start again. */
+    private static final int SURFACE_COOLDOWN_TICKS = 20;
+
+    /** Vertical distance at which the mob starts climbing instead of crawling. */
+    private static final double CLIMB_THRESHOLD = 0.8D;
+
+    /** Distance above the hitbox that is checked for a ceiling. */
+    private static final double CEILING_CHECK_OFFSET = 0.1D;
+
     private final Mob mob;
     private final double speedModifier;
     private int recalcTimer;
+    private boolean surfaceMode;
+    private int surfaceTicks;
+    private int surfaceCooldown;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -41,13 +78,36 @@ public class SpiderChargeGoal extends Goal
     public boolean canUse()
     {
         LivingEntity target = this.mob.getTarget();
-        return target != null && target.isAlive() && this.mob.distanceToSqr(target) > CHARGE_DISTANCE_SQR;
+        if (target == null || !target.isAlive())
+        {
+            return false;
+        }
+
+        double distanceSqr = this.mob.distanceToSqr(target);
+        if (distanceSqr <= DROP_DISTANCE_SQR)
+        {
+            return false;
+        }
+
+        if (this.surfaceMode)
+        {
+            return true;
+        }
+
+        if (distanceSqr > CHARGE_DISTANCE_SQR)
+        {
+            return true;
+        }
+
+        // Close range: only take over when the vanilla melee goal cannot reach the player.
+        return this.mob.horizontalCollision && this.mob.getNavigation().isDone();
     }
 
     @Override
     public boolean canContinueToUse()
     {
-        return this.canUse();
+        LivingEntity target = this.mob.getTarget();
+        return target != null && target.isAlive() && this.mob.distanceToSqr(target) > DROP_DISTANCE_SQR;
     }
 
     @Override
@@ -58,8 +118,38 @@ public class SpiderChargeGoal extends Goal
     }
 
     @Override
+    public void stop()
+    {
+        this.endSurfaceMode();
+    }
+
+    @Override
     public void tick()
     {
+        if (this.surfaceCooldown > 0)
+        {
+            this.surfaceCooldown--;
+        }
+
+        LivingEntity target = this.mob.getTarget();
+        if (target == null)
+        {
+            return;
+        }
+
+        if (this.surfaceMode)
+        {
+            this.tickSurfaceMode(target);
+            return;
+        }
+
+        if (this.shouldEnterSurfaceMode())
+        {
+            this.beginSurfaceMode();
+            this.tickSurfaceMode(target);
+            return;
+        }
+
         if (--this.recalcTimer > 0)
         {
             return;
@@ -77,5 +167,107 @@ public class SpiderChargeGoal extends Goal
         }
         this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
         this.mob.getNavigation().moveTo(target, this.speedModifier);
+    }
+
+    /**
+     * @return {@code true} when the path finder cannot help and the mob has to crawl over the blocks
+     */
+    private boolean shouldEnterSurfaceMode()
+    {
+        if (this.surfaceCooldown > 0)
+        {
+            return false;
+        }
+        if (this.anchored())
+        {
+            return true;
+        }
+        return this.mob.horizontalCollision && this.mob.getNavigation().isDone();
+    }
+
+    private void beginSurfaceMode()
+    {
+        this.surfaceMode = true;
+        this.surfaceTicks = 0;
+        this.mob.getNavigation().stop();
+    }
+
+    private void endSurfaceMode()
+    {
+        if (!this.surfaceMode)
+        {
+            return;
+        }
+        this.surfaceMode = false;
+        this.surfaceTicks = 0;
+        this.surfaceCooldown = SURFACE_COOLDOWN_TICKS;
+        this.mob.setNoGravity(false);
+        Vec3 motion = this.mob.getDeltaMovement();
+        this.mob.setDeltaMovement(motion.x, -0.1D, motion.z);
+    }
+
+    private void tickSurfaceMode(LivingEntity target)
+    {
+        this.surfaceTicks++;
+
+        if (this.surfaceTicks > MAX_SURFACE_TICKS)
+        {
+            this.endSurfaceMode();
+            return;
+        }
+
+        boolean anchored = this.anchored();
+
+        if (anchored)
+        {
+            this.mob.setNoGravity(true);
+            double dy = target.getY() - this.mob.getY();
+            double vertical;
+            if (dy > CLIMB_THRESHOLD)
+            {
+                vertical = CLIMB_SPEED;
+            }
+            else if (this.horizontalDistanceSqr(target) > DROP_DISTANCE_SQR)
+            {
+                vertical = STICK_SPEED;
+            }
+            else
+            {
+                vertical = -DESCEND_SPEED;
+            }
+            Vec3 motion = this.mob.getDeltaMovement();
+            this.mob.setDeltaMovement(motion.x, vertical, motion.z);
+        }
+        else
+        {
+            // Nothing to hold on to: fall back to normal gravity while still steering toward the target.
+            this.mob.setNoGravity(false);
+        }
+
+        this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+        this.mob.getNavigation().stop();
+        this.mob.getMoveControl().setWantedPosition(target.getX(), this.mob.getY(), target.getZ(), this.speedModifier);
+    }
+
+    /**
+     * @return {@code true} while the mob touches a wall or hangs below a ceiling
+     */
+    private boolean anchored()
+    {
+        return this.mob.horizontalCollision || (!this.mob.onGround() && this.ceilingAbove());
+    }
+
+    private boolean ceilingAbove()
+    {
+        AABB box = this.mob.getBoundingBox();
+        BlockPos pos = BlockPos.containing(this.mob.getX(), box.maxY + CEILING_CHECK_OFFSET, this.mob.getZ());
+        return !this.mob.level().getBlockState(pos).isAir();
+    }
+
+    private double horizontalDistanceSqr(LivingEntity target)
+    {
+        double dx = this.mob.getX() - target.getX();
+        double dz = this.mob.getZ() - target.getZ();
+        return dx * dx + dz * dz;
     }
 }
