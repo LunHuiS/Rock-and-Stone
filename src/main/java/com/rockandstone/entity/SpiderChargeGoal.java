@@ -63,10 +63,12 @@ public class SpiderChargeGoal extends Goal
     private static final int CEILING_BIAS_TICKS = 120;
 
     /** How far ahead the mob looks for fire and lava. */
-    private static final double HAZARD_LOOKAHEAD = 0.9D;
+    private static final double HAZARD_LOOKAHEAD = 0.6D;
 
     /** Angles that are tried when the intended direction leads into fire or lava. */
-    private static final double[] AVOID_ANGLES = {45.0D, -45.0D, 90.0D, -90.0D, 135.0D, -135.0D};
+    private static final double[] AVOID_ANGLES = {
+            22.5D, -22.5D, 45.0D, -45.0D, 67.5D, -67.5D, 90.0D, -90.0D, 135.0D, -135.0D, 157.5D, -157.5D
+    };
 
     /** Water physics multiplies the movement by 0.8 per tick, so the speed is scaled up inversely. */
     private static final double WATER_SPEED_COMPENSATION = 1.25D;
@@ -365,23 +367,38 @@ public class SpiderChargeGoal extends Goal
      */
     private Vec3 avoidHazards(Vec3 direction, Vec3 normal)
     {
+        // Standing in lava already: climbing away has to win over the avoidance, otherwise the mob
+        // keeps backing off and never gets out.
+        if (this.mob.isInLava() || this.mob.isOnFire())
+        {
+            return direction;
+        }
+
         if (this.isSafeStep(direction))
         {
             return direction;
         }
 
+        Vec3 best = null;
+        double bestDeviation = Double.MAX_VALUE;
         for (double degrees : AVOID_ANGLES)
         {
             Vec3 candidate = rotateAround(direction, normal, Math.toRadians(degrees));
-            if (this.isSafeStep(candidate))
+            if (this.isSafeStep(candidate) && Math.abs(degrees) < bestDeviation)
             {
-                return candidate;
+                bestDeviation = Math.abs(degrees);
+                best = candidate;
             }
         }
+        if (best != null)
+        {
+            return best;
+        }
 
-        // Also try to back off when the mob already stands in a hazard.
+        // Every direction looks deadly: back off if possible, otherwise keep going instead of
+        // standing still for the rest of the fight.
         Vec3 backwards = direction.scale(-1.0D);
-        return this.isSafeStep(backwards) ? backwards : Vec3.ZERO;
+        return this.isSafeStep(backwards) ? backwards : direction;
     }
 
     private boolean isSafeStep(Vec3 direction)
