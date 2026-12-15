@@ -48,6 +48,18 @@ public class SpiderChargeGoal extends Goal
     /** The mob counts as off-centre once it is this far away from the centre of its block. */
     private static final double EDGE_CENTER_THRESHOLD_SQR = 0.09D;
 
+    /** Ticks without getting closer to the target before the mob tries the ceiling route. */
+    private static final int STALL_TICKS = 20;
+
+    /** How far above the mob a ceiling is searched for the ceiling route. */
+    private static final int CEILING_SEARCH_HEIGHT = 6;
+
+    /** Surface score bonus that makes the mob climb onto the ceiling once the route is chosen. */
+    private static final double CEILING_BIAS = 1.5D;
+
+    /** Ticks the ceiling bias stays active after the route was chosen. */
+    private static final int CEILING_BIAS_TICKS = 120;
+
     /** Hysteresis that keeps the current surface at corners. */
     private static final double SURFACE_HYSTERESIS = 0.25D;
 
@@ -58,6 +70,9 @@ public class SpiderChargeGoal extends Goal
     private final Mob mob;
     private final double speedModifier;
     private Direction grip;
+    private int stallTicks;
+    private double lastDistanceSqr = Double.MAX_VALUE;
+    private int ceilingBias;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -87,6 +102,9 @@ public class SpiderChargeGoal extends Goal
     public void start()
     {
         this.grip = null;
+        this.stallTicks = 0;
+        this.lastDistanceSqr = Double.MAX_VALUE;
+        this.ceilingBias = 0;
         this.mob.getNavigation().stop();
     }
 
@@ -111,6 +129,10 @@ public class SpiderChargeGoal extends Goal
         }
 
         this.mob.getNavigation().stop();
+        if (this.ceilingBias > 0)
+        {
+            this.ceilingBias--;
+        }
         // Keep the vanilla move control quiet: its forward push would drag the mob off the surface.
         this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
 
@@ -118,6 +140,17 @@ public class SpiderChargeGoal extends Goal
 
         Vec3 toTarget = target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D)
                 .subtract(this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D));
+
+        double distanceSqr = toTarget.lengthSqr();
+        if (distanceSqr < this.lastDistanceSqr - 0.25D)
+        {
+            this.stallTicks = 0;
+        }
+        else
+        {
+            this.stallTicks++;
+        }
+        this.lastDistanceSqr = distanceSqr;
 
         Direction surface = this.findSurface(toTarget);
         if (surface == null)
@@ -152,6 +185,12 @@ public class SpiderChargeGoal extends Goal
         }
 
         Vec3 direction = tangent.normalize();
+        if (surface.getAxis().isHorizontal() && this.shouldClimbCeiling(toTarget, normal))
+        {
+            // The wall blocks the way: climb up and take the ceiling route over the obstacle.
+            direction = new Vec3(0.0D, 1.0D, 0.0D);
+            this.ceilingBias = CEILING_BIAS_TICKS;
+        }
         double speed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
 
         this.mob.setZza(0.0F);
@@ -217,6 +256,10 @@ public class SpiderChargeGoal extends Goal
             {
                 score += SURFACE_HYSTERESIS;
             }
+            if (direction == Direction.UP && this.ceilingBias > 0)
+            {
+                score += CEILING_BIAS;
+            }
             if (score > bestScore)
             {
                 bestScore = score;
@@ -224,6 +267,33 @@ public class SpiderChargeGoal extends Goal
             }
         }
         return best;
+    }
+
+    /**
+     * @return {@code true} when the wall in front blocks the way and a ceiling above allows a faster
+     * route over the obstacle
+     */
+    private boolean shouldClimbCeiling(Vec3 toTarget, Vec3 normal)
+    {
+        if (toTarget.lengthSqr() < 1.0E-6D)
+        {
+            return false;
+        }
+        boolean blockedByWall = toTarget.normalize().dot(normal) > 0.5D;
+        if (!blockedByWall && this.stallTicks < STALL_TICKS)
+        {
+            return false;
+        }
+
+        BlockPos head = BlockPos.containing(this.mob.getX(), this.mob.getBoundingBox().maxY + 0.1D, this.mob.getZ());
+        for (int i = 0; i < CEILING_SEARCH_HEIGHT; i++)
+        {
+            if (!this.mob.level().getBlockState(head.above(i)).isAir())
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
