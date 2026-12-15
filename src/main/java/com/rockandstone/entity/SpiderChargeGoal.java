@@ -1,8 +1,6 @@
 package com.rockandstone.entity;
 
 import java.util.EnumSet;
-import com.rockandstone.network.SurfaceGripPacket;
-import com.rockandstone.network.SwarmNetwork;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -42,9 +40,6 @@ public class SpiderChargeGoal extends Goal
     /** Hysteresis that keeps the current surface at corners. */
     private static final double SURFACE_HYSTERESIS = 0.25D;
 
-    /** The surface state is refreshed for the clients at least this often. */
-    private static final int GRIP_REFRESH_TICKS = 40;
-
     private static final Direction[] PROBE_ORDER = {
             Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
     };
@@ -53,9 +48,6 @@ public class SpiderChargeGoal extends Goal
     private final double speedModifier;
     private Vec3 currentNormal;
     private int recalcTimer;
-    private int gripTimer;
-    private int lastSurfaceId = SurfaceGripPacket.NO_SURFACE;
-    private Vec3 lastDirection = Vec3.ZERO;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -85,7 +77,6 @@ public class SpiderChargeGoal extends Goal
     public void start()
     {
         this.recalcTimer = 0;
-        this.gripTimer = 0;
         this.currentNormal = null;
         this.mob.getNavigation().stop();
     }
@@ -98,41 +89,6 @@ public class SpiderChargeGoal extends Goal
         {
             this.mob.setNoGravity(false);
         }
-        this.sendGrip(SurfaceGripPacket.NO_SURFACE, Vec3.ZERO);
-        this.lastSurfaceId = SurfaceGripPacket.NO_SURFACE;
-        this.lastDirection = Vec3.ZERO;
-    }
-
-    /**
-     * Keeps the clients informed about the surface the mob clings to, which is needed for the model
-     * orientation. Only sent when the state actually changed to keep the traffic small.
-     */
-    private void sendGrip(int surfaceId, Vec3 direction)
-    {
-        this.gripTimer++;
-        boolean surfaceChanged = surfaceId != this.lastSurfaceId;
-        boolean directionChanged = direction.dot(this.lastDirection) < 0.985D;
-        if (!surfaceChanged && !directionChanged && this.gripTimer < GRIP_REFRESH_TICKS)
-        {
-            return;
-        }
-        this.gripTimer = 0;
-        this.lastSurfaceId = surfaceId;
-        this.lastDirection = direction;
-        SwarmNetwork.sendGrip(this.mob, surfaceId, direction);
-    }
-
-    private static int surfaceId(Vec3 normal)
-    {
-        for (Direction direction : PROBE_ORDER)
-        {
-            Vec3 candidate = Vec3.atLowerCornerOf(direction.getNormal());
-            if (candidate.equals(normal))
-            {
-                return direction.ordinal();
-            }
-        }
-        return SurfaceGripPacket.NO_SURFACE;
     }
 
     @Override
@@ -162,7 +118,6 @@ public class SpiderChargeGoal extends Goal
             // Nothing to hold on to, fall back to gravity.
             this.mob.setNoGravity(false);
             this.currentNormal = null;
-            this.sendGrip(SurfaceGripPacket.NO_SURFACE, Vec3.ZERO);
             return;
         }
         this.currentNormal = normal;
@@ -176,12 +131,10 @@ public class SpiderChargeGoal extends Goal
         }
         if (tangent.lengthSqr() < 1.0E-6D)
         {
-            this.sendGrip(surfaceId(normal), Vec3.ZERO);
             return;
         }
 
         Vec3 direction = tangent.normalize();
-        this.sendGrip(surfaceId(normal), direction);
         double speed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
 
         this.mob.setZza(0.0F);

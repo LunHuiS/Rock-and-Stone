@@ -1,12 +1,12 @@
 package com.rockandstone.event;
 
 import com.rockandstone.entity.SpiderChargeGoal;
+import com.rockandstone.entity.SwarmSenseGoal;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.Spider;
-import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
@@ -21,16 +21,15 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
  *     <li>sensing AI: players within 120 blocks are detected through walls, independent of light
  *     level, daytime and swarm state</li>
  *     <li>fall damage immunity</li>
+ *     <li>knockback immunity, so a spider is never knocked off the surface it clings to</li>
  * </ul>
+ * <p>
+ * The goals are detected by their type instead of a persistent tag: the goal selector is rebuilt
+ * from scratch every time an entity is loaded from disk, while an NBT tag would survive and silently
+ * skip the injection.
  */
 public final class SpiderTraitHandler
 {
-    /** Marker tag: the charge goal has already been injected. */
-    public static final String AI_INJECTED_TAG = "rockandstone_charge_ai";
-
-    /** Marker tag: the 120 block player sensing goal has already been injected. */
-    public static final String SENSE_INJECTED_TAG = "rockandstone_sense_ai";
-
     /** Spider attribute 0.3 × 1.2 ≈ 7 blocks per second (player sprint × 1.25). */
     private static final double CHARGE_SPEED_MODIFIER = 1.2D;
 
@@ -67,19 +66,14 @@ public final class SpiderTraitHandler
             followRange.setBaseValue(AGGRO_RANGE);
         }
 
-        if (!spider.getTags().contains(AI_INJECTED_TAG))
+        if (!hasGoal(spider, SpiderChargeGoal.class))
         {
-            spider.addTag(AI_INJECTED_TAG);
             spider.goalSelector.addGoal(CHARGE_GOAL_PRIORITY, new SpiderChargeGoal(spider, CHARGE_SPEED_MODIFIER));
         }
 
-        // The follow range has to be applied before the goal is constructed, because the goal
-        // captures the search range at construction time.
-        if (!spider.getTags().contains(SENSE_INJECTED_TAG))
+        if (!hasGoal(spider, SwarmSenseGoal.class))
         {
-            spider.addTag(SENSE_INJECTED_TAG);
-            spider.targetSelector.addGoal(SENSE_GOAL_PRIORITY,
-                    new NearestAttackableTargetGoal<>(spider, Player.class, false));
+            spider.targetSelector.addGoal(SENSE_GOAL_PRIORITY, new SwarmSenseGoal(spider));
         }
     }
 
@@ -105,5 +99,24 @@ public final class SpiderTraitHandler
         {
             event.setCanceled(true);
         }
+    }
+
+    private static boolean hasGoal(Spider spider, Class<?> goalType)
+    {
+        for (WrappedGoal goal : spider.goalSelector.getAvailableGoals())
+        {
+            if (goalType.isInstance(goal.getGoal()))
+            {
+                return true;
+            }
+        }
+        for (WrappedGoal goal : spider.targetSelector.getAvailableGoals())
+        {
+            if (goalType.isInstance(goal.getGoal()))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }
