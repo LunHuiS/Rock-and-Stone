@@ -8,7 +8,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -26,9 +25,6 @@ public class SpiderChargeGoal extends Goal
 {
     /** Distance at which the mob lets go and the melee goal takes over. */
     private static final double DROP_DISTANCE_SQR = 2.5D * 2.5D;
-
-    /** Distance used to probe for touching blocks. */
-    private static final double CONTACT_OFFSET = 0.08D;
 
     /** Speed of the adhesion that presses the mob onto the surface. */
     private static final double ADHESION_SPEED = 0.09D;
@@ -172,14 +168,14 @@ public class SpiderChargeGoal extends Goal
      */
     private void snapToGrip()
     {
-        if (this.grip == null || this.touching(this.grip, CONTACT_OFFSET))
+        if (this.grip == null || SurfaceProbe.touching(this.mob, this.grip, SurfaceProbe.CONTACT_OFFSET))
         {
             return;
         }
 
-        for (double offset = CONTACT_OFFSET; offset <= SNAP_RANGE; offset += SNAP_STEP)
+        for (double offset = SurfaceProbe.CONTACT_OFFSET; offset <= SNAP_RANGE; offset += SNAP_STEP)
         {
-            if (this.touching(this.grip, offset))
+            if (SurfaceProbe.touching(this.mob, this.grip, offset))
             {
                 this.mob.move(MoverType.SELF, Vec3.atLowerCornerOf(this.grip.getNormal()).scale(SNAP_STEP));
                 return;
@@ -203,7 +199,7 @@ public class SpiderChargeGoal extends Goal
 
         for (Direction direction : PROBE_ORDER)
         {
-            if (!this.touching(direction, CONTACT_OFFSET))
+            if (!SurfaceProbe.touching(this.mob, direction, SurfaceProbe.CONTACT_OFFSET))
             {
                 continue;
             }
@@ -223,22 +219,6 @@ public class SpiderChargeGoal extends Goal
 
     private boolean touchingAnyBlock()
     {
-        for (Direction direction : PROBE_ORDER)
-        {
-            if (this.touching(direction, CONTACT_OFFSET))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean touching(Direction direction, double offset)
-    {
-        AABB probe = this.mob.getBoundingBox().move(
-                direction.getStepX() * offset,
-                direction.getStepY() * offset,
-                direction.getStepZ() * offset);
-        return this.mob.level().getBlockCollisions(this.mob, probe).iterator().hasNext();
+        return SurfaceProbe.anySurface(this.mob) != null;
     }
 }

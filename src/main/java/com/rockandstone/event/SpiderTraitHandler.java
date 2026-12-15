@@ -1,6 +1,7 @@
 package com.rockandstone.event;
 
 import com.rockandstone.entity.SpiderChargeGoal;
+import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -69,6 +70,11 @@ public final class SpiderTraitHandler
         if (!hasGoal(spider, SpiderChargeGoal.class))
         {
             spider.goalSelector.addGoal(CHARGE_GOAL_PRIORITY, new SpiderChargeGoal(spider, CHARGE_SPEED_MODIFIER));
+        }
+
+        if (!hasGoal(spider, SpiderIdleGripGoal.class))
+        {
+            spider.goalSelector.addGoal(CHARGE_GOAL_PRIORITY, new SpiderIdleGripGoal(spider));
         }
 
         if (!hasGoal(spider, SwarmSenseGoal.class))
