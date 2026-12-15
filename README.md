@@ -1,62 +1,62 @@
 # ⛏️ Rock and Stone
 
-> 一个 **Minecraft 1.20.1 / Forge** 模组，致敬 **Deep Rock Galactic（深岩银河）**。
+> A **Minecraft 1.20.1 / Forge** mod inspired by **Deep Rock Galactic**.
 
 ---
 
-## ⚠️ 重要声明
+## ⚠️ Important Notice
 
-### 非官方粉丝作品
-本模组为**非官方粉丝制作**，与 Ghost Ship Games 及其任何子公司**无任何隶属、关联、授权或认可关系**。
+### Unofficial Fan Work
+This mod is an **unofficial fan creation** and is **not affiliated with, connected to, authorized by, or endorsed by** Ghost Ship Games or any of its subsidiaries in any way.
 
-### 知识产权归属
-**Deep Rock Galactic 及其所有相关知识产权**（包括但不限于角色、武器、音效、美术、概念设计、命名、UI 风格等）**归 Ghost Ship Games 所有**。本模组仅在获得非商业许可的前提下，向该系列致敬。
+### Intellectual Property Ownership
+**Deep Rock Galactic and all related intellectual property** (including but not limited to characters, weapons, audio, art, concept designs, naming, UI style, etc.) **belong to Ghost Ship Games**. This mod pays homage to the series under a non-commercial license.
 
-### 许可协议
-- ✅ **本模组的原创代码资产** → 采用 **MIT 许可证**，详见 [LICENSE.md](LICENSE.md)
-- ⚠️ **Deep Rock Galactic 相关的 IP 内容**（包括但不限于引用 DRG 名称、概念、玩法灵感、美术参考等）→ **不纳入 MIT 许可**，所有相关权利归 Ghost Ship Games 所有
+### License
+- ✅ **Original code assets of this mod** → Licensed under **MIT**, see [LICENSE.md](LICENSE.md) for details
+- ⚠️ **Deep Rock Galactic-related IP content** (including but not limited to references to DRG names, concepts, gameplay inspirations, art references, etc.) → **Not covered by the MIT license**. All related rights belong to Ghost Ship Games.
 
-### 非商业用途
-本模组**完全免费**，不以任何形式进行商业用途，包括但不限于付费下载、内置广告、付费解锁功能等。
-
----
-
-## 🎮 关于 Deep Rock Galactic
-
-**Deep Rock Galactic** 是由 Ghost Ship Games 开发的一款合作科幻射击游戏。
-
-- 🌐 官方网站：https://ghostship.dk/
-- 🎮 Steam 商店：https://store.steampowered.com/app/548430/
+### Non-Commercial Use
+This mod is **completely free** and will not be used for any commercial purpose, including but not limited to paid downloads, in-game advertisements, paid feature unlocks, etc.
 
 ---
 
-## 👤 关于作者
+## 🎮 About Deep Rock Galactic
+
+**Deep Rock Galactic** is a cooperative sci-fi shooter developed by Ghost Ship Games.
+
+- 🌐 Official Website: https://ghostship.dk/
+- 🎮 Steam Store: https://store.steampowered.com/app/548430/
+
+---
+
+## 👤 About the Author
 
 - **LunHuiS**
-- 📺 B 站主页：https://space.bilibili.com/86119903
-- 🐙 GitHub：https://github.com/LunHuiS
+- 📺 Bilibili: https://space.bilibili.com/86119903
+- 🐙 GitHub: https://github.com/LunHuiS
 
 ---
 
-## 📦 模组信息
+## 📦 Mod Info
 
-| 项目 | 值 |
-|------|------|
-| Minecraft 版本 | 1.20.1 |
-| 加载器 | Forge 47.x |
+| Property | Value |
+|----------|-------|
+| Minecraft Version | 1.20.1 |
+| Loader | Forge 47.x |
 | Mod ID | `rockandstone` |
-| 展示名 | Rock and Stone |
-| 开发语言 | Java 17 |
-| 许可证 | MIT（原创代码）+ DRG IP 归 Ghost Ship Games 所有 |
+| Display Name | Rock and Stone |
+| Language | Java 17 |
+| License | MIT (original code) + DRG IP owned by Ghost Ship Games |
 
 ---
 
-## 🛠️ 开发环境搭建
+## 🛠️ Setup & Build
 
-（待补充）
+(TBD)
 
 ---
 
-## 📝 版本历史
+## 📝 Changelog
 
-（待补充）
+(TBD)
