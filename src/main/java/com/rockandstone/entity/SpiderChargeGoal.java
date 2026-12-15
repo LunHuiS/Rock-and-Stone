@@ -2,79 +2,56 @@ package com.rockandstone.entity;
 
 import java.util.EnumSet;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Charge AI of vanilla spiders and cave spiders.
+ * Surface climbing pursuit AI of vanilla spiders and cave spiders.
  * <p>
- * While the current target is farther away than {@link #CHARGE_DISTANCE} blocks the mob ignores its
- * melee goal and sprints toward the target; once the target is close enough the goal releases the
- * MOVE / LOOK flags again so that the vanilla melee goal takes over.
+ * Instead of trusting the vanilla path finder the mob is moved directly: every tick the surface it
+ * touches (floor, wall or ceiling) is detected through the collision shapes of its hitbox, the
+ * movement direction is flattened onto that surface and a small adhesion is applied along the surface
+ * normal. The belly therefore always stays glued to the blocks - the mob walks up walls and across
+ * ceilings just like on a floor and cannot slide off on its own. Gravity is only restored when no
+ * surface is touched at all (the mob then falls until it lands again).
  * <p>
- * Surface mode: as soon as the mob touches a block surface (wall, ceiling, floor) while it cannot
- * reach the target by normal path finding, it sticks to that surface: gravity is disabled and the mob
- * crawls over the blocks. A ceiling is handled exactly like a floor - the mob hangs below it, climbs
- * up walls, crawls along ceilings and drops back down when it is above the target. The client renders
- * the model flipped while the mob hangs below a ceiling.
+ * The target is chased in a straight line over the connected block surface; when the mob is close
+ * enough the goal releases the MOVE / LOOK flags so that the vanilla melee goal takes over.
  */
 public class SpiderChargeGoal extends Goal
 {
-    /** Beyond this distance the vanilla melee goal is suppressed. */
-    private static final double CHARGE_DISTANCE = 16.0D;
-    private static final double CHARGE_DISTANCE_SQR = CHARGE_DISTANCE * CHARGE_DISTANCE;
-
-    /** Path recalculation interval while charging and crawling. */
-    private static final int PATH_RECALC_TICKS = 10;
-
     /** Distance at which the mob lets go and the melee goal takes over. */
-    private static final double DROP_DISTANCE = 2.5D;
-    private static final double DROP_DISTANCE_SQR = DROP_DISTANCE * DROP_DISTANCE;
-
-    /** Vertical speed while climbing a wall. */
-    private static final double CLIMB_SPEED = 0.2D;
-
-    /** Small upward speed that keeps the mob glued to a ceiling. */
-    private static final double STICK_SPEED = 0.03D;
-
-    /** Downward speed used to crawl down a wall or to drop onto the target. */
-    private static final double DESCEND_SPEED = 0.2D;
-
-    /** Surface mode is abandoned after this many ticks, so normal path finding gets a chance again. */
-    private static final int MAX_SURFACE_TICKS = 600;
-
-    /** Cooldown after surface mode before it may start again. */
-    private static final int SURFACE_COOLDOWN_TICKS = 20;
-
-    /** Ticks without any progress before the mob starts crawling over the blocking terrain. */
-    private static final int STUCK_TICKS = 20;
-
-    /** Vertical distance at which the mob starts climbing instead of crawling. */
-    private static final double CLIMB_THRESHOLD = 0.8D;
+    private static final double DROP_DISTANCE_SQR = 2.5D * 2.5D;
 
     /** Distance used to probe for touching blocks. */
-    private static final double CONTACT_OFFSET = 0.06D;
+    private static final double CONTACT_OFFSET = 0.08D;
 
-    /** Distance above the hitbox that is used to detect a ceiling in contact. */
-    private static final double CEILING_PROBE_OFFSET = 0.06D;
+    /** Speed of the adhesion that presses the mob onto the surface. */
+    private static final double ADHESION_SPEED = 0.09D;
+
+    /** If the target is this far below, the mob lets go of the surface and falls. */
+    private static final double RELEASE_DEPTH = 1.5D;
+
+    /** Hysteresis that keeps the current surface at corners. */
+    private static final double SURFACE_HYSTERESIS = 0.25D;
+
+    private static final Direction[] PROBE_ORDER = {
+            Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
+    };
 
     private final Mob mob;
     private final double speedModifier;
+    private Vec3 currentNormal;
     private int recalcTimer;
-    private boolean surfaceMode;
-    private int surfaceTicks;
-    private int surfaceCooldown;
-    private int surfaceRecalc;
-    private int stuckTicks;
-    private double lastDistanceSqr = Double.MAX_VALUE;
 
     /**
      * @param mob           the spider the goal belongs to
-     * @param speedModifier speed multiplier applied to the mob movement speed while charging
-     *                      (1.2 ≈ 7 blocks per second, player sprint × 1.25)
+     * @param speedModifier multiplier applied to the movement speed attribute
      */
     public SpiderChargeGoal(Mob mob, double speedModifier)
     {
@@ -87,216 +64,136 @@ public class SpiderChargeGoal extends Goal
     public boolean canUse()
     {
         LivingEntity target = this.mob.getTarget();
-        if (target == null || !target.isAlive())
-        {
-            return false;
-        }
-
-        double distanceSqr = this.mob.distanceToSqr(target);
-        if (distanceSqr <= DROP_DISTANCE_SQR)
-        {
-            return false;
-        }
-
-        if (this.surfaceMode)
-        {
-            return true;
-        }
-
-        if (distanceSqr > CHARGE_DISTANCE_SQR)
-        {
-            return true;
-        }
-
-        // Close range: only take over when the vanilla melee goal cannot reach the player.
-        boolean blocked = this.mob.horizontalCollision || this.ceilingTouching();
-        return blocked && this.mob.getNavigation().isDone();
+        return target != null && target.isAlive() && this.mob.distanceToSqr(target) > DROP_DISTANCE_SQR;
     }
 
     @Override
     public boolean canContinueToUse()
     {
-        LivingEntity target = this.mob.getTarget();
-        return target != null && target.isAlive() && this.mob.distanceToSqr(target) > DROP_DISTANCE_SQR;
+        return this.canUse();
     }
 
     @Override
     public void start()
     {
         this.recalcTimer = 0;
-        this.stuckTicks = 0;
-        this.lastDistanceSqr = Double.MAX_VALUE;
-        this.charge();
+        this.currentNormal = null;
+        this.mob.getNavigation().stop();
     }
 
     @Override
     public void stop()
     {
-        this.endSurfaceMode();
+        // Never leave a floating mob behind, unless it is still glued to a surface.
+        if (!this.touchingBlock())
+        {
+            this.mob.setNoGravity(false);
+        }
     }
 
     @Override
     public void tick()
     {
-        if (this.surfaceCooldown > 0)
-        {
-            this.surfaceCooldown--;
-        }
-
         LivingEntity target = this.mob.getTarget();
         if (target == null)
         {
             return;
         }
 
-        if (this.surfaceMode)
+        this.mob.getNavigation().stop();
+
+        Vec3 toTarget = target.position().add(0.0D, target.getBbHeight() * 0.5D, 0.0D)
+                .subtract(this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D));
+
+        // Target clearly below the current surface: let go and fall onto it.
+        if (toTarget.y < -RELEASE_DEPTH)
         {
-            this.tickSurfaceMode(target);
+            this.mob.setNoGravity(false);
             return;
         }
 
-        // No progress over a short time means the mob is stuck (head bump, dead end, overhang).
-        double distanceSqr = this.mob.distanceToSqr(target);
-        if (distanceSqr < this.lastDistanceSqr - 0.25D)
+        Vec3 normal = this.findSurfaceNormal(toTarget);
+        if (normal == null)
         {
-            this.stuckTicks = 0;
+            // Nothing to hold on to, fall back to gravity.
+            this.mob.setNoGravity(false);
+            this.currentNormal = null;
+            return;
         }
-        else
-        {
-            this.stuckTicks++;
-        }
-        this.lastDistanceSqr = distanceSqr;
+        this.currentNormal = normal;
 
-        if (this.shouldEnterSurfaceMode())
+        // Treat the touched surface as the floor: move along it, never away from it.
+        this.mob.setNoGravity(true);
+        Vec3 tangent = toTarget.subtract(normal.scale(toTarget.dot(normal)));
+        if (tangent.lengthSqr() < 1.0E-6D)
         {
-            this.beginSurfaceMode();
-            this.tickSurfaceMode(target);
+            tangent = new Vec3(toTarget.x, 0.0D, toTarget.z);
+        }
+        if (tangent.lengthSqr() < 1.0E-6D)
+        {
             return;
         }
 
-        if (--this.recalcTimer > 0)
-        {
-            return;
-        }
-        this.recalcTimer = PATH_RECALC_TICKS;
-        this.charge();
-    }
+        Vec3 direction = tangent.normalize();
+        double speed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
 
-    private void charge()
-    {
-        LivingEntity target = this.mob.getTarget();
-        if (target == null)
+        this.mob.setZza(0.0F);
+        this.mob.setXxa(0.0F);
+        this.mob.setSpeed(0.0F);
+        this.mob.setDeltaMovement(direction.scale(speed).add(normal.scale(ADHESION_SPEED)));
+
+        if (direction.x != 0.0D || direction.z != 0.0D)
         {
-            return;
+            float yaw = (float) (Mth.atan2(direction.z, direction.x) * (180.0D / Math.PI)) - 90.0F;
+            this.mob.setYRot(yaw);
+            this.mob.yBodyRot = yaw;
         }
         this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
-        this.mob.getNavigation().moveTo(target, this.speedModifier);
-    }
 
-    /**
-     * @return {@code true} when the mob touches a wall or a ceiling, or when it made no progress
-     */
-    private boolean shouldEnterSurfaceMode()
-    {
-        if (this.surfaceCooldown > 0)
+        if (--this.recalcTimer <= 0)
         {
-            return false;
-        }
-        return this.ceilingTouching() || this.mob.horizontalCollision || this.stuckTicks >= STUCK_TICKS;
-    }
-
-    private void beginSurfaceMode()
-    {
-        this.surfaceMode = true;
-        this.surfaceTicks = 0;
-        this.surfaceRecalc = 0;
-        this.stuckTicks = 0;
-        this.lastDistanceSqr = Double.MAX_VALUE;
-        this.mob.getNavigation().stop();
-    }
-
-    private void endSurfaceMode()
-    {
-        if (!this.surfaceMode)
-        {
-            return;
-        }
-        this.surfaceMode = false;
-        this.surfaceTicks = 0;
-        this.surfaceCooldown = SURFACE_COOLDOWN_TICKS;
-        this.stuckTicks = 0;
-        this.lastDistanceSqr = Double.MAX_VALUE;
-        this.mob.setNoGravity(false);
-        Vec3 motion = this.mob.getDeltaMovement();
-        this.mob.setDeltaMovement(motion.x, -0.1D, motion.z);
-    }
-
-    private void tickSurfaceMode(LivingEntity target)
-    {
-        this.surfaceTicks++;
-
-        if (this.surfaceTicks > MAX_SURFACE_TICKS)
-        {
-            this.endSurfaceMode();
-            return;
-        }
-
-        // Sticky surface: while the mob touches any block it ignores gravity, so it can not slip off
-        // a wall or a ceiling on its own.
-        boolean attached = this.touchingBlock();
-        this.mob.setNoGravity(attached);
-
-        if (attached)
-        {
-            double dy = target.getY() - this.mob.getY();
-            boolean ceiling = this.ceilingTouching();
-            double vertical;
-
-            if (dy > CLIMB_THRESHOLD && (this.mob.horizontalCollision || ceiling))
-            {
-                // Haul itself up the wall (or along the ceiling towards a higher target).
-                vertical = CLIMB_SPEED;
-            }
-            else if (ceiling && this.horizontalDistanceSqr(target) > DROP_DISTANCE_SQR)
-            {
-                // Crawl along the ceiling, the ceiling is handled as the floor.
-                vertical = STICK_SPEED;
-            }
-            else if (dy < -1.5D)
-            {
-                vertical = -DESCEND_SPEED;
-            }
-            else
-            {
-                vertical = 0.0D;
-            }
-
-            Vec3 motion = this.mob.getDeltaMovement();
-            this.mob.setDeltaMovement(motion.x, vertical, motion.z);
-        }
-
-        if (--this.surfaceRecalc <= 0)
-        {
-            this.surfaceRecalc = PATH_RECALC_TICKS;
+            this.recalcTimer = 20;
+            // Keep the vanilla path alive for the moments the mob is not stuck to a surface.
             this.mob.getNavigation().moveTo(target, this.speedModifier);
         }
-
-        this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
-        this.mob.getMoveControl().setWantedPosition(target.getX(), this.mob.getY(), target.getZ(), this.speedModifier);
     }
 
     /**
-     * @return {@code true} while any block touches the hitbox (wall, ceiling or floor)
+     * Selects the surface the mob is glued to. The contact that points most toward the target wins,
+     * which makes the mob climb a wall as soon as it touches one, while the current surface is kept
+     * at corners through a small hysteresis.
      */
+    private Vec3 findSurfaceNormal(Vec3 toTarget)
+    {
+        Vec3 best = null;
+        double bestScore = -Double.MAX_VALUE;
+
+        for (Direction direction : PROBE_ORDER)
+        {
+            if (!this.touching(direction))
+            {
+                continue;
+            }
+            Vec3 normal = Vec3.atLowerCornerOf(direction.getNormal());
+            double score = toTarget.normalize().dot(normal);
+            if (this.currentNormal != null && this.currentNormal.equals(normal))
+            {
+                score += SURFACE_HYSTERESIS;
+            }
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = normal;
+            }
+        }
+        return best;
+    }
+
     private boolean touchingBlock()
     {
-        AABB box = this.mob.getBoundingBox();
-        for (Direction direction : Direction.values())
+        for (Direction direction : PROBE_ORDER)
         {
-            AABB probe = box.move(direction.getStepX() * CONTACT_OFFSET,
-                    direction.getStepY() * CONTACT_OFFSET,
-                    direction.getStepZ() * CONTACT_OFFSET);
-            if (this.mob.level().getBlockCollisions(this.mob, probe).iterator().hasNext())
+            if (this.touching(direction))
             {
                 return true;
             }
@@ -304,19 +201,12 @@ public class SpiderChargeGoal extends Goal
         return false;
     }
 
-    /**
-     * @return {@code true} when the head touches a block above, which is then treated as the floor
-     */
-    private boolean ceilingTouching()
+    private boolean touching(Direction direction)
     {
-        AABB probe = this.mob.getBoundingBox().move(0.0D, CEILING_PROBE_OFFSET, 0.0D);
+        AABB probe = this.mob.getBoundingBox().move(
+                direction.getStepX() * CONTACT_OFFSET,
+                direction.getStepY() * CONTACT_OFFSET,
+                direction.getStepZ() * CONTACT_OFFSET);
         return this.mob.level().getBlockCollisions(this.mob, probe).iterator().hasNext();
-    }
-
-    private double horizontalDistanceSqr(LivingEntity target)
-    {
-        double dx = this.mob.getX() - target.getX();
-        double dz = this.mob.getZ() - target.getZ();
-        return dx * dx + dz * dz;
     }
 }

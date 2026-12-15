@@ -9,6 +9,7 @@ import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
+import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 /**
@@ -87,6 +88,18 @@ public final class SpiderTraitHandler
      */
     @SubscribeEvent
     public static void onLivingFall(LivingFallEvent event)
+    {
+        if (event.getEntity() instanceof Spider)
+        {
+            event.setCanceled(true);
+        }
+    }
+
+    /**
+     * Spiders cling to the block surface and must not be knocked off by attacks or explosions.
+     */
+    @SubscribeEvent
+    public static void onLivingKnockBack(LivingKnockBackEvent event)
     {
         if (event.getEntity() instanceof Spider)
         {
