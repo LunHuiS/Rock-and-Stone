@@ -30,11 +30,11 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     public static final ModelLayerLocation LAYER =
             new ModelLayerLocation(new ResourceLocation(RockAndStoneMod.MOD_ID, "guard_spider"), "main");
 
-    /** Yaw that swings the sideways front legs to the front, crossing them over the face. */
-    private static final float GUARD_CROSS_YAW = 2.45F;
+    /** Forward tilt of the raised front legs, so the shields stand in front of the face. */
+    private static final float GUARD_FORWARD_YAW = 0.35F;
 
-    /** Roll that lifts the crossed legs up in front of the face. */
-    private static final float GUARD_RAISE_ROLL = 1.05F;
+    /** Roll that lifts the front legs to a nearly vertical shield in front of the face. */
+    private static final float GUARD_RAISE_ROLL = 1.42F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
@@ -44,6 +44,7 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
 
     private final ModelPart bodyShell;
     private final ModelPart abdomenShell;
+    private final ModelPart head;
     private final ModelPart rightFrontArmor;
     private final ModelPart leftFrontArmor;
     private final ModelPart rightFrontLeg;
@@ -58,6 +59,7 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         super(root);
         this.bodyShell = root.getChild("body0").getChild("shell");
         this.abdomenShell = root.getChild("body1").getChild("shell");
+        this.head = root.getChild("head");
         this.rightFrontArmor = root.getChild("right_front_leg").getChild("armor");
         this.leftFrontArmor = root.getChild("left_front_leg").getChild("armor");
         this.rightFrontLeg = root.getChild("right_front_leg");
@@ -124,13 +126,25 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
                 CubeListBuilder.create().texOffs(0, 44).addBox(-6.0F, -5.0F, -7.0F, 12.0F, 10.0F, 14.0F),
                 PartPose.ZERO);
 
-        // Heavy black sleeves over the two front legs.
-        rightFront.addOrReplaceChild("armor",
-                CubeListBuilder.create().texOffs(56, 24).addBox(-15.0F, -2.0F, -2.0F, 16.0F, 4.0F, 4.0F),
+        // Heavy shield sleeves over the two front legs. The plate is broad across the leg and thin
+        // front to back, so once the legs stand up they read as two shields covering the face. A
+        // tapered tip extends past the foot, like the pointed forearm plates of the reference guard.
+        PartDefinition rightArmor = rightFront.addOrReplaceChild("armor",
+                CubeListBuilder.create().texOffs(0, 72)
+                        .addBox(-15.0F, -3.5F, -1.1F, 15.0F, 7.0F, 2.2F),
                 PartPose.ZERO);
-        leftFront.addOrReplaceChild("armor",
-                CubeListBuilder.create().texOffs(56, 24).mirror()
-                        .addBox(-1.0F, -2.0F, -2.0F, 16.0F, 4.0F, 4.0F),
+        rightArmor.addOrReplaceChild("tip",
+                CubeListBuilder.create().texOffs(40, 72)
+                        .addBox(-19.0F, -2.5F, -1.0F, 4.0F, 5.0F, 2.0F),
+                PartPose.ZERO);
+
+        PartDefinition leftArmor = leftFront.addOrReplaceChild("armor",
+                CubeListBuilder.create().texOffs(0, 72).mirror()
+                        .addBox(-1.0F, -3.5F, -1.1F, 15.0F, 7.0F, 2.2F),
+                PartPose.ZERO);
+        leftArmor.addOrReplaceChild("tip",
+                CubeListBuilder.create().texOffs(40, 72).mirror()
+                        .addBox(0.0F, -2.5F, -1.0F, 4.0F, 5.0F, 2.0F),
                 PartPose.ZERO);
 
         // Thin plates over the remaining six legs, each one breaks on its own.
@@ -171,14 +185,18 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
             return;
         }
 
-        // Both front legs fold up and cross in front of the face. A strike lowers them a little so the
-        // attack animation still shows while the guard is up.
-        float lift = GUARD_RAISE_ROLL * (1.0F - this.attackTime * 0.5F) * guard;
-        float cross = GUARD_CROSS_YAW * guard;
-        this.rightFrontLeg.yRot = -cross;
-        this.rightFrontLeg.zRot = -lift;
-        this.leftFrontLeg.yRot = cross;
-        this.leftFrontLeg.zRot = lift;
+        // Both front legs stand up side by side as vertical shields in front of the face, angled a
+        // little forward and outward, exactly like the guard in the reference footage. A strike drops
+        // them a bit so the attack animation still shows while the guard is up.
+        float lift = GUARD_RAISE_ROLL * (1.0F - this.attackTime * 0.45F) * guard;
+        float forward = GUARD_FORWARD_YAW * guard;
+        this.rightFrontLeg.yRot = -forward;
+        this.rightFrontLeg.zRot = lift;
+        this.leftFrontLeg.yRot = forward;
+        this.leftFrontLeg.zRot = -lift;
+
+        // The head tucks down behind the shields.
+        this.head.xRot += 0.28F * guard;
     }
 
     private float updateGuard(T entity)
