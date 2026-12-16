@@ -3,13 +3,13 @@ package com.rockandstone.event;
 import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
-import com.rockandstone.entity.SwarmUnitTier;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.LeapAtTargetGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.monster.CaveSpider;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
@@ -86,9 +86,9 @@ public final class SpiderTraitHandler
             spider.targetSelector.addGoal(SENSE_GOAL_PRIORITY, new SwarmSenseGoal(spider));
         }
 
-        // Only medium units lose the leap: a spider that walks down stairs must follow the blocks,
-        // while a small cave spider is light enough to hop at its target.
-        if (!SwarmUnitTier.of(spider).leaps())
+        // A spider must crawl along the blocks and never jump, so its leap goal is dropped. Cave
+        // spiders keep it and may still hop at their target.
+        if (!(spider instanceof CaveSpider))
         {
             spider.goalSelector.removeAllGoals(goal -> goal instanceof LeapAtTargetGoal);
         }

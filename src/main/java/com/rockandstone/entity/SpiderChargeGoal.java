@@ -10,7 +10,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.monster.CaveSpider;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -153,18 +153,19 @@ public class SpiderChargeGoal extends Goal
     private BlockPos escapeTarget;
     private BlockPos waterTarget;
     private boolean waterSearched;
-    private final SwarmUnitTier tier;
+    private final boolean leaps;
     private int leapTicks;
     private int leapCooldown;
 
     /**
-     * @param mob           the unit the goal belongs to
+     * @param mob           the spider the goal belongs to
      * @param speedModifier multiplier applied to the movement speed attribute
      */
-    public SpiderChargeGoal(Spider mob, double speedModifier)
+    public SpiderChargeGoal(Mob mob, double speedModifier)
     {
         this.mob = mob;
-        this.tier = SwarmUnitTier.of(mob);
+        // Cave spiders may jump, spiders never leave the surface.
+        this.leaps = mob instanceof CaveSpider;
         this.speedModifier = speedModifier;
         this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
@@ -253,8 +254,8 @@ public class SpiderChargeGoal extends Goal
         this.mob.getNavigation().stop();
         // Keep the vanilla move control quiet: its forward push would drag the mob off the surface.
         this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
-        // Medium units never jump: the move control would lift them off the surface.
-        if (!this.tier.leaps() && !this.mob.isInWater() && !this.mob.isInLava())
+        // A spider never jumps: the move control would lift it off the surface.
+        if (!this.leaps && !this.mob.isInWater() && !this.mob.isInLava())
         {
             this.mob.setJumping(false);
         }
@@ -404,14 +405,14 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
-     * Small units leap at a target that is two to four blocks away. The hop is a real ballistic jump
+     * Cave spiders leap at a target that is two to four blocks away. The hop is a real ballistic jump
      * instead of a glued surface slide, so {@link #tick()} leaves the movement alone while it lasts.
      *
      * @return {@code true} when a leap was started
      */
     private boolean tryLeap(Vec3 toTarget, double distanceSqr)
     {
-        if (!this.tier.leaps() || this.leapCooldown > 0 || !this.mob.onGround())
+        if (!this.leaps || this.leapCooldown > 0 || !this.mob.onGround())
         {
             return false;
         }
