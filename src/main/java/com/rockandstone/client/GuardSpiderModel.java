@@ -221,7 +221,11 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
             float strike = 1.0F - this.attackTime * 0.3F;
             float yaw = GUARD_FORWARD_YAW * strike;
             float knee = (FORELEG_KNEE_ROLL + GUARD_KNEE_LIFT * guard) * strike;
-            float straighten = GUARD_ARM_STRAIGHTEN * guard * strike;
+            // The arm only folds once the leg has already swung to the front. Folding it at the same
+            // time as the swing makes it look like the plate turns backwards through the body.
+            float fold = Mth.clamp((guard - 0.5F) * 2.0F, 0.0F, 1.0F);
+            fold = fold * fold * (3.0F - 2.0F * fold);
+            float straighten = GUARD_ARM_STRAIGHTEN * fold * strike;
             float lean = GUARD_LEAN * guard * strike;
             this.rightFrontLeg.yRot = -yaw;
             this.leftFrontLeg.yRot = yaw;
@@ -234,8 +238,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
             this.leftFrontLeg.xRot += lean;
             this.rightArmor.zRot = -FORELEG_ARM_ROLL - straighten;
             this.leftArmor.zRot = FORELEG_ARM_ROLL + straighten;
-            this.rightArmor.xRot = -lean + GUARD_ARM_TILT * guard * strike;
-            this.leftArmor.xRot = -lean + GUARD_ARM_TILT * guard * strike;
+            this.rightArmor.xRot = -lean + GUARD_ARM_TILT * fold * strike;
+            this.leftArmor.xRot = -lean + GUARD_ARM_TILT * fold * strike;
         }
 
         // The head tucks down behind the shields.
