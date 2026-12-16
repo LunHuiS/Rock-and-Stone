@@ -36,11 +36,14 @@ public class SpiderChargeGoal extends Goal
     /** Speed of the adhesion that presses the mob onto the surface. */
     private static final double ADHESION_SPEED = 0.09D;
 
-    /** If the target is this far below, the mob lets go of the surface and falls onto it. */
-    private static final double RELEASE_DEPTH = 1.5D;
+    /** If the target hangs this far below a ceiling the mob looks for the next edge to climb down. */
+    private static final double DESCEND_DEPTH = 1.5D;
 
-    /** The mob only drops when the target is at most this far away horizontally. */
-    private static final double RELEASE_HORIZONTAL_SQR = 4.0D;
+    /** The mob only descends when the target is at most this far away horizontally. */
+    private static final double DESCEND_HORIZONTAL_SQR = 4.0D;
+
+    /** How far the mob looks for a place where the ceiling ends and it can climb down. */
+    private static final double CEILING_EXIT_RANGE = 4.0D;
 
     /** The grip lock pulls the mob back onto its surface inside this range. */
     private static final double SNAP_RANGE = 0.4D;
@@ -152,6 +155,10 @@ public class SpiderChargeGoal extends Goal
 
     /** Score bonus of a vertical wall, so walls are preferred over ceiling and floor at a ratio of 2:1. */
     private static final double WALL_PREFERENCE = 0.5D;
+
+    private static final Direction[] HORIZONTALS = {
+            Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
+    };
 
     private static final Direction[] PROBE_ORDER = {
             Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
@@ -374,19 +381,22 @@ public class SpiderChargeGoal extends Goal
 
         Vec3 normal = Vec3.atLowerCornerOf(surface.getNormal());
         double horizontalSqr = toTarget.x * toTarget.x + toTarget.z * toTarget.z;
-        if (surface != Direction.DOWN && toTarget.y < -RELEASE_DEPTH && horizontalSqr < RELEASE_HORIZONTAL_SQR)
-        {
-            // Hanging on a wall or a ceiling right above the target: let go and drop onto it. A mob
-            // that stands on the floor must keep walking, otherwise it freezes while hovering.
-            this.mob.setNoGravity(false);
-            return;
-        }
 
         this.mob.setNoGravity(true);
 
         // Treat the touched surface as the floor: move along it, never away from it.
         Vec3 tangent = toTarget.subtract(normal.scale(toTarget.dot(normal)));
-        if (tangent.lengthSqr() < 1.0E-6D)
+        if (surface == Direction.UP && toTarget.y < -DESCEND_DEPTH && horizontalSqr < DESCEND_HORIZONTAL_SQR)
+        {
+            // Hanging on a ceiling right above the target: crawl to the next edge and climb down a
+            // wall instead of dropping straight off the ceiling.
+            Vec3 exit = this.ceilingExitDirection();
+            if (exit != null)
+            {
+                tangent = exit;
+            }
+        }
+        else if (tangent.lengthSqr() < 1.0E-6D)
         {
             tangent = new Vec3(toTarget.x, 0.0D, toTarget.z);
         }
@@ -586,6 +596,40 @@ public class SpiderChargeGoal extends Goal
                 box.minX + insetX, box.minY - SurfaceProbe.CONTACT_OFFSET, box.minZ + insetZ,
                 box.maxX - insetX, box.minY + 0.01D, box.maxZ - insetZ);
         return this.mob.level().getBlockCollisions(this.mob, probe).iterator().hasNext();
+    }
+
+    /**
+     * Finds the shortest way off a ceiling: the direction in which the ceiling block above the mob
+     * ends first. The mob crawls there and climbs down the wall behind it instead of dropping off.
+     *
+     * @return the direction to the nearest ceiling edge, or {@code null} when the ceiling continues
+     * further than {@value #CEILING_EXIT_RANGE} blocks
+     */
+    private Vec3 ceilingExitDirection()
+    {
+        double ceilingY = this.mob.getBoundingBox().maxY + 0.1D;
+        Vec3 best = null;
+        double bestDistance = Double.MAX_VALUE;
+
+        for (Direction direction : HORIZONTALS)
+        {
+            Vec3 step = Vec3.atLowerCornerOf(direction.getNormal());
+            for (double distance = 0.5D; distance <= CEILING_EXIT_RANGE; distance += 0.5D)
+            {
+                Vec3 point = this.mob.position().add(step.scale(distance));
+                BlockPos pos = BlockPos.containing(point.x, ceilingY, point.z);
+                if (this.mob.level().getBlockState(pos).isAir())
+                {
+                    if (distance < bestDistance)
+                    {
+                        bestDistance = distance;
+                        best = step;
+                    }
+                    break;
+                }
+            }
+        }
+        return best;
     }
 
     /**
