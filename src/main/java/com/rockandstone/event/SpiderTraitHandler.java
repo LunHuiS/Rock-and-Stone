@@ -1,5 +1,6 @@
 package com.rockandstone.event;
 
+import com.rockandstone.entity.GuardSpider;
 import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderFacing;
 import com.rockandstone.entity.SpiderIdleGripGoal;
@@ -52,6 +53,9 @@ public final class SpiderTraitHandler
     /** Vanilla spiders only follow their target for 16 blocks, far too short for a swarm charge. */
     private static final double AGGRO_RANGE = 120.0D;
 
+    /** Armour of a regular spider. Cave spiders stay unarmoured, the guard brings its own value. */
+    private static final double SPIDER_ARMOR = 1.0D;
+
     private SpiderTraitHandler()
     {
     }
@@ -74,6 +78,15 @@ public final class SpiderTraitHandler
         if (followRange != null)
         {
             followRange.setBaseValue(AGGRO_RANGE);
+        }
+
+        if (!(spider instanceof CaveSpider) && !(spider instanceof GuardSpider))
+        {
+            AttributeInstance armor = spider.getAttribute(Attributes.ARMOR);
+            if (armor != null)
+            {
+                armor.setBaseValue(SPIDER_ARMOR);
+            }
         }
 
         if (!hasGoal(spider, SpiderChargeGoal.class))

@@ -5,5 +5,7 @@
   "rockandstone.swarm.warning1": "§c警告：检测到异虫虫潮。准备接敌！",
   "rockandstone.swarm.warning2": "§6运动传感器剧烈反应——异虫正朝你涌来！",
   "rockandstone.swarm.warning3": "§c注意，矿工们。虫潮来袭。",
-  "rockandstone.swarm.final": "§6最后一波来袭。坚守阵地！"
+  "rockandstone.swarm.final": "§6最后一波来袭。坚守阵地！",
+  "entity.rockandstone.guard_spider": "护卫蜘蛛",
+  "item.rockandstone.guard_spider_spawn_egg": "护卫蜘蛛刷怪蛋"
 }

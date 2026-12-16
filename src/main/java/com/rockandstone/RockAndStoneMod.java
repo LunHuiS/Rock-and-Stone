@@ -3,12 +3,15 @@ package com.rockandstone;
 import com.mojang.logging.LogUtils;
 import com.rockandstone.command.DeepRockCommand;
 import com.rockandstone.config.RockAndStoneConfig;
+import com.rockandstone.event.GuardSpiderArmorHandler;
 import com.rockandstone.event.NaturalSpawnHandler;
 import com.rockandstone.event.SpiderCollisionHandler;
 import com.rockandstone.event.SpiderTraitHandler;
 import com.rockandstone.network.SwarmNetwork;
+import com.rockandstone.registry.ModEntities;
 import com.rockandstone.swarm.SwarmManager;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -29,14 +32,16 @@ public class RockAndStoneMod
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public RockAndStoneMod()
+    public RockAndStoneMod(IEventBus modEventBus)
     {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, RockAndStoneConfig.SPEC);
         SwarmNetwork.register();
+        ModEntities.register(modEventBus);
 
         MinecraftForge.EVENT_BUS.register(SpiderTraitHandler.class);
         MinecraftForge.EVENT_BUS.register(SpiderCollisionHandler.class);
         MinecraftForge.EVENT_BUS.register(NaturalSpawnHandler.class);
+        MinecraftForge.EVENT_BUS.register(GuardSpiderArmorHandler.class);
         MinecraftForge.EVENT_BUS.register(SwarmManager.class);
         MinecraftForge.EVENT_BUS.register(DeepRockCommand.class);
 
