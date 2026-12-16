@@ -70,7 +70,7 @@ com.rockandstone
 | 冲锋 AI | 距离 > 8 格进入冲锋，贴着方块表面爬行；1.5 格/秒吸附 | `SpiderChargeGoal` |
 | 冲锋速度 | `MOVEMENT_SPEED 0.3 × 1.8 ≈ 10.8 格/秒`（疾跑跳的 1.5 倍） | `SpiderTraitHandler.CHARGE_SPEED_MODIFIER` |
 | 距敌 8 格外 | 冲锋速度 `0.3 × 1.8 ≈ 10.8 格/秒` |
-| 距敌 8 格内 | **同一套贴面移动**，速度降为 `0.3 × 1.0`（普通移速）；攻击由这套 AI 自己执行（2 格内，20 tick 冷却） |
+| 距敌 8 格内 | **同一套贴面移动**，速度 = 玩家走跳最快速度（疾跑跳跃 ~7.1）× 1.25 ≈ **8.9 格/秒**（护卫 × 0.75 ≈ 6.7）；攻击由这套 AI 自己执行（2 格内，20 tick 冷却） |
 | 冲锋速度 | `0.3 × 1.25 ≈ 7.5 格/秒`（略快于玩家疾跑跳跃 ~7.1） |
 | 仇恨范围 | `FOLLOW_RANGE` = 128 | `SpiderTraitHandler.AGGRO_RANGE` |
 | 隔墙索敌 | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`，不受光照/昼夜影响 | `SwarmSenseGoal` |
@@ -179,7 +179,7 @@ com.rockandstone
 |---|---|
 | 注册 id | `rockandstone:guard_spider` |
 | 生命 / 护甲 | 40 / 2.5（`GuardSpider.BASE_ARMOR`） |
-| 移速 | `0.225` = `BASE_SPEED 0.3 × SPEED_FACTOR 0.75`；冲锋与近身移动都乘在这个属性上，所以自动同比例变慢（冲锋 ≈5.6 格/秒，8 格内 ≈4.5 格/秒） |
+| 移速 | `0.225` = `BASE_SPEED 0.3 × SPEED_FACTOR 0.75`；冲锋与近身移动都乘在这个属性上，所以自动同比例变慢（冲锋 ≈5.6 格/秒，8 格内 ≈6.7 格/秒） |
 | 移动速度 | 0.3（与普通蜘蛛相同） |
 | 碰撞箱 | 1.4 × 0.9（底盘照抄原版） |
 | 刷怪蛋 | `rockandstone:guard_spider_spawn_egg`，创造页「刷怪蛋」 |

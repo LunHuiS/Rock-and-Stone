@@ -12,8 +12,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.entity.monster.CaveSpider;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.entity.monster.CaveSpider;import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -40,8 +39,16 @@ public class SpiderChargeGoal extends Goal
     /** Ticks between two attacks, the same delay the vanilla melee goal uses. */
     private static final int ATTACK_COOLDOWN_TICKS = 20;
 
-    /** Multiplier of the movement speed attribute inside the attack distance. */
-    private static final double NORMAL_SPEED_MODIFIER = 1.0D;
+    /** Fastest a player moves on foot, a sprint jump at about 7.1 blocks per second. */
+    private static final double PLAYER_FASTEST_SPEED = 7.1D;
+
+    /**
+     * Close range movement is 1.25 times the fastest speed of a player on foot, about 8.9 blocks per
+     * second for a vanilla spider. The modifier is derived from the speed baseline, so a slower spider
+     * such as the guard stays proportionally slower.
+     */
+    private static final double MELEE_SPEED_MODIFIER =
+            1.25D * PLAYER_FASTEST_SPEED / (GuardSpider.BASE_SPEED * 20.0D);
 
     /** Squared distance at which the attack lands, measured between the hitbox centres. */
     private static final double ATTACK_REACH_SQR = 4.0D;
@@ -399,7 +406,7 @@ public class SpiderChargeGoal extends Goal
         // target is close enough, and this goal does the attack itself.
         this.currentSpeedModifier = distanceSqr > ATTACK_DISTANCE_SQR
                 ? this.speedModifier
-                : NORMAL_SPEED_MODIFIER;
+                : MELEE_SPEED_MODIFIER;
         this.tryAttack(target, distanceSqr);
 
         Direction surface = this.findSurface(toTarget);
