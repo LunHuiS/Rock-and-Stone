@@ -7,6 +7,8 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -14,6 +16,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
@@ -146,13 +149,13 @@ public class GuardSpider extends Spider
     }
 
     /**
-     * Raises the face guard after taking a hit. The skill is ignored while it is already up or still
-     * on cooldown.
+     * Raises the face guard after taking a hit. The shield is a combat reflex, so the guard needs an
+     * aggro target and is never raised against a creative or spectator player.
      */
-    public void triggerFaceGuard()
+    public void triggerFaceGuard(DamageSource source)
     {
         if (this.level().isClientSide() || this.guardTicks > 0 || this.guardCooldown > 0
-                || !this.canGuardFace())
+                || !this.canGuardFace() || !this.hasAggro(source))
         {
             return;
         }
@@ -166,6 +169,24 @@ public class GuardSpider extends Spider
         {
             speed.addTransientModifier(GUARD_SPEED_MODIFIER);
         }
+    }
+
+    /**
+     * @return {@code true} when the guard is fighting something, or was just attacked by a survival
+     *         player, who is only assigned as the target after the hurt event has run
+     */
+    private boolean hasAggro(DamageSource source)
+    {
+        Entity attacker = source.getEntity();
+        if (attacker instanceof Player player && (player.isCreative() || player.isSpectator()))
+        {
+            return false;
+        }
+        if (this.getTarget() != null)
+        {
+            return true;
+        }
+        return attacker instanceof Player player && player.isAlive();
     }
 
     /**

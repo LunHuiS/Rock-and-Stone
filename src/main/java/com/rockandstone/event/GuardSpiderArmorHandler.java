@@ -5,6 +5,7 @@ import com.rockandstone.entity.GuardSpiderHitbox;
 import com.rockandstone.entity.GuardSpiderPart;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -42,8 +43,8 @@ public final class GuardSpiderArmorHandler
         }
 
         DamageSource source = event.getSource();
-        // Any hit makes the guard raise its front legs, if the skill is ready.
-        spider.triggerFaceGuard();
+        // A hit answered while the guard has aggro makes it raise its front legs, if the skill is ready.
+        spider.triggerFaceGuard(source);
 
         if (source.is(DamageTypeTags.IS_EXPLOSION))
         {
@@ -74,7 +75,8 @@ public final class GuardSpiderArmorHandler
 
         // While the guard is up, a hit on the bare face is caught by the front leg of that side and
         // follows the sleeve rules from there: halved, soaked up, only the excess reaches the body.
-        if (part == GuardSpiderPart.HEAD && spider.isGuarding())
+        // Creative and spectator players bypass the shield completely.
+        if (part == GuardSpiderPart.HEAD && spider.isGuarding() && !isUntouchablePlayer(source))
         {
             part = GuardSpiderHitbox.guardingLeg(spider, source);
         }
@@ -99,5 +101,15 @@ public final class GuardSpiderArmorHandler
 
         event.setAmount(taken);
         spider.breakArmor(part);
+    }
+
+    /**
+     * @return {@code true} for damage dealt by a creative or spectator player, which never interacts
+     *         with the guard skill
+     */
+    private static boolean isUntouchablePlayer(DamageSource source)
+    {
+        return source.getEntity() instanceof Player player
+                && (player.isCreative() || player.isSpectator());
     }
 }
