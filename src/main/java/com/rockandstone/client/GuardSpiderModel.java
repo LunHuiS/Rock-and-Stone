@@ -45,8 +45,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     /** Roll that turns the armoured arm from the resting V down to vertical while guarding. */
     private static final float GUARD_ARM_STRAIGHTEN = 1.25F;
 
-    /** Yaw of the armoured legs that pulls their far ends towards the middle of the head. */
-    private static final float GUARD_ARM_TILT = 0.22F;
+    /** Yaw of each armoured leg, 22.5 degrees off vertical, so the pair opens into a 45 degree V. */
+    private static final float GUARD_ARM_TILT = 0.393F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
