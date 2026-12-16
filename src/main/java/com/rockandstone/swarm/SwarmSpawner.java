@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.server.level.ServerLevel;
@@ -13,6 +14,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
@@ -133,7 +135,8 @@ public final class SwarmSpawner
                     }
                 }
 
-                Vec3 position = findSpawnPosition(level, patchCenters.get(index), random);
+                Vec3 position = findSpawnPosition(level, patchCenters.get(index),
+                        caveSpider ? EntityType.CAVE_SPIDER : EntityType.SPIDER, random);
                 spent += cost;
                 remaining -= cost;
 
@@ -291,7 +294,7 @@ public final class SwarmSpawner
         {
             int y = baseY + (offset % 2 == 0 ? offset / 2 : -(offset + 1) / 2);
             BlockPos pos = BlockPos.containing(x, y, z);
-            if (!level.hasChunkAt(pos) || !isClear(level, pos))
+            if (!canSpawnAt(level, pos, EntityType.CAVE_SPIDER))
             {
                 continue;
             }
@@ -304,7 +307,8 @@ public final class SwarmSpawner
     /**
      * @return a legal position inside the patch spread, or {@code null} when none was found
      */
-    private Vec3 findSpawnPosition(ServerLevel level, Vec3 patchCenter, RandomSource random)
+    private Vec3 findSpawnPosition(ServerLevel level, Vec3 patchCenter, EntityType<? extends Spider> type,
+                                   RandomSource random)
     {
         int spread = RockAndStoneConfig.PATCH_SPREAD_BLOCKS.get();
         int radius = spread / 2;
@@ -316,7 +320,7 @@ public final class SwarmSpawner
             int y = Mth.floor(patchCenter.y) + random.nextInt(5) - 2;
 
             BlockPos pos = new BlockPos(x, y, z);
-            if (!level.hasChunkAt(pos) || !isClear(level, pos))
+            if (!canSpawnAt(level, pos, type))
             {
                 continue;
             }
@@ -327,24 +331,25 @@ public final class SwarmSpawner
     }
 
     /**
-     * A spawn position needs a 3×3 horizontal area and 2 blocks of height that are completely air.
+     * A creature is spawned standing on a block, never floating in a cave, so the block below has to
+     * carry a solid top face. The whole hitbox of the creature has to be free as well: the footprint
+     * of a spider needs two blocks of width while a cave spider still fits a single block tunnel.
      */
-    private boolean isClear(ServerLevel level, BlockPos pos)
+    private boolean canSpawnAt(ServerLevel level, BlockPos pos, EntityType<? extends Spider> type)
     {
-        for (int dx = -1; dx <= 1; dx++)
+        if (!level.hasChunkAt(pos))
         {
-            for (int dz = -1; dz <= 1; dz++)
-            {
-                for (int dy = 0; dy <= 1; dy++)
-                {
-                    if (!level.getBlockState(pos.offset(dx, dy, dz)).isAir())
-                    {
-                        return false;
-                    }
-                }
-            }
+            return false;
         }
-        return true;
+
+        BlockPos below = pos.below();
+        if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP))
+        {
+            return false;
+        }
+
+        AABB box = type.getDimensions().makeBoundingBox(Vec3.atBottomCenterOf(pos));
+        return level.noCollision(null, box);
     }
 
     private boolean isTooClose(Vec3 candidate, List<Vec3> existing, double minDistance)
