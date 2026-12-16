@@ -331,16 +331,19 @@ public class SpiderChargeGoal extends Goal
             {
                 double swimSpeed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
                 this.mob.setDeltaMovement(toTarget.normalize().scale(swimSpeed * WATER_SPEED_COMPENSATION));
+                return;
             }
+            this.walkOnGround(toTarget);
             return;
         }
         this.grip = surface;
 
         Vec3 normal = Vec3.atLowerCornerOf(surface.getNormal());
         double horizontalSqr = toTarget.x * toTarget.x + toTarget.z * toTarget.z;
-        if (toTarget.y < -RELEASE_DEPTH && horizontalSqr < RELEASE_HORIZONTAL_SQR)
+        if (surface != Direction.DOWN && toTarget.y < -RELEASE_DEPTH && horizontalSqr < RELEASE_HORIZONTAL_SQR)
         {
-            // The target is right below: let go and drop onto it.
+            // Hanging on a wall or a ceiling right above the target: let go and drop onto it. A mob
+            // that stands on the floor must keep walking, otherwise it freezes while hovering.
             this.mob.setNoGravity(false);
             return;
         }
@@ -402,6 +405,31 @@ public class SpiderChargeGoal extends Goal
             this.mob.yBodyRot = yaw;
         }
         this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+    }
+
+    /**
+     * Walks a mob towards the target although no surface was found under its centre. A mob whose hitbox
+     * spans two blocks of different height is carried by the lower one: gravity alone cannot move it
+     * and the mob would stay at the edge forever, so it keeps walking until the step is left behind.
+     */
+    private void walkOnGround(Vec3 toTarget)
+    {
+        Vec3 flat = new Vec3(toTarget.x, 0.0D, toTarget.z);
+        if (!this.mob.onGround() || flat.lengthSqr() < 1.0E-6D)
+        {
+            return;
+        }
+
+        double speed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        flat = flat.normalize().scale(speed);
+        this.mob.setZza(0.0F);
+        this.mob.setXxa(0.0F);
+        this.mob.setSpeed(0.0F);
+        this.mob.setDeltaMovement(flat.x, 0.0D, flat.z);
+
+        float yaw = (float) (Mth.atan2(flat.z, flat.x) * (180.0D / Math.PI)) - 90.0F;
+        this.mob.setYRot(yaw);
+        this.mob.yBodyRot = yaw;
     }
 
     /**
