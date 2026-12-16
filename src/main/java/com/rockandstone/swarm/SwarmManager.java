@@ -52,11 +52,18 @@ public final class SwarmManager
     /** Hard upper bound of the same screen capacity, reached at huge 2. */
     private static final int HUGE_CAP_LIMIT = 96;
 
+    /** The music starts this long before the first wave appears. */
+    private static final int MUSIC_LEAD_TICKS = 3 * TICKS_PER_SECOND;
+
+    /** The music keeps playing this long after the final wave announcement has been displayed. */
+    private static final int MUSIC_TAIL_TICKS = 20 * TICKS_PER_SECOND;
+
     @Nullable
     private static SwarmManager instance;
 
     private final MinecraftServer server;
     private final SwarmSpawner spawner = new SwarmSpawner();
+    private final SwarmMusic music = new SwarmMusic();
     private final Map<UUID, Integer> undergroundTicks = new HashMap<>();
     private final Map<UUID, Integer> judgeTicks = new HashMap<>();
     private final RandomSource random = RandomSource.create();
@@ -80,6 +87,12 @@ public final class SwarmManager
     private long lastSwarmDay = Long.MIN_VALUE;
     private int cachedAlive;
     private long aliveCacheUntil;
+
+    /** Tick at which the swarm music starts, {@code -1} when it is not scheduled. */
+    private long musicStartTick = -1L;
+
+    /** Tick at which the swarm music is stopped at the latest, {@code -1} when it is not scheduled. */
+    private long musicStopAtTick = -1L;
 
     /** Huge level of the running swarm, {@code 0} for a normal one. */
     private int huge;
@@ -178,6 +191,9 @@ public final class SwarmManager
         this.state = State.IDLE;
         this.stateTimer = 0;
         this.huge = 0;
+        this.music.stop(this.swarmLevel());
+        this.musicStartTick = -1L;
+        this.musicStopAtTick = -1L;
         this.spawner.clear();
         this.judgeTicks.clear();
         this.x = 0;
@@ -311,6 +327,50 @@ public final class SwarmManager
         }
     }
 
+    /**
+     * Runs the swarm music: starts it shortly before the first wave, repeats it while the swarm is
+     * still going and stops it as soon as the last wave is almost dead or the final announcement is
+     * over for a while.
+     */
+    private void tickMusic(ServerLevel level)
+    {
+        long now = this.server.getTickCount();
+
+        if (this.musicStartTick >= 0L && now >= this.musicStartTick)
+        {
+            this.musicStartTick = -1L;
+            this.music.start(level);
+        }
+
+        if (this.musicStopAtTick >= 0L && now >= this.musicStopAtTick)
+        {
+            this.musicStopAtTick = -1L;
+            this.music.stop(level);
+        }
+
+        if (this.isFinalWaveWearingDown(level))
+        {
+            this.music.stop(level);
+        }
+
+        this.music.tick(level);
+    }
+
+    /**
+     * @return {@code true} once the last wave dropped below the clear threshold, which ends the music
+     * before the final announcement tail is over
+     */
+    private boolean isFinalWaveWearingDown(ServerLevel level)
+    {
+        if (!this.music.isPlaying() || this.state != State.WAITING_CLEAR || this.waveAliveAtStart <= 0)
+        {
+            return false;
+        }
+        int threshold = RockAndStoneConfig.WAVE_CLEAR_THRESHOLD_PERCENT.get();
+        int alive = this.aliveCount(level);
+        return alive > 0 && alive * 100 < this.waveAliveAtStart * threshold;
+    }
+
     private void tickActive()
     {
         ServerLevel level = this.swarmLevel();
@@ -324,6 +384,8 @@ public final class SwarmManager
         {
             return;
         }
+
+        this.tickMusic(level);
 
         switch (this.state)
         {
@@ -431,6 +493,8 @@ public final class SwarmManager
             this.lastSwarmEndTick = this.server.getTickCount();
             this.finalWaveStartTick = this.server.getTickCount();
             SwarmBroadcast.send(level, SwarmBroadcast.finalWave());
+            this.musicStopAtTick = this.server.getTickCount()
+                    + SwarmBroadcast.MESSAGE_TICKS + MUSIC_TAIL_TICKS;
         }
 
         this.state = State.GENERATING;
@@ -479,10 +543,12 @@ public final class SwarmManager
 
     private void startSwarm(ServerLevel level, Vec3 center, UUID anchorId, boolean forced, int huge)
     {
+        int warningTicks = forced ? 0 : this.randomBetween(10, 15) * TICKS_PER_SECOND;
+
         this.huge = huge;
         this.active = true;
         this.state = State.WARNING;
-        this.stateTimer = forced ? 0 : this.randomBetween(10, 15) * TICKS_PER_SECOND;
+        this.stateTimer = warningTicks;
         this.currentWave = 0;
         this.totalWaves = this.randomBetween(RockAndStoneConfig.WAVES_MIN.get(), RockAndStoneConfig.WAVES_MAX.get());
         this.waveAliveAtStart = 0;
@@ -493,6 +559,11 @@ public final class SwarmManager
         this.spawner.clear();
         this.lastSwarmDay = this.server.overworld().getDayTime() / DAY_LENGTH;
         this.aliveCacheUntil = 0L;
+
+        // The music has to be audible before the first creature shows up, a forced swarm starts at once.
+        this.music.stop(null);
+        this.musicStartTick = this.server.getTickCount() + Math.max(0, warningTicks - MUSIC_LEAD_TICKS);
+        this.musicStopAtTick = -1L;
 
         SwarmBroadcast.send(level, SwarmBroadcast.randomWarning(this.random));
         level.playSound(null, center.x, center.y, center.z, SoundEvents.RAID_HORN.get(), SoundSource.HOSTILE, 1.0F, 1.0F);
@@ -506,6 +577,9 @@ public final class SwarmManager
         this.active = false;
         this.state = State.IDLE;
         this.huge = 0;
+        this.music.stop(this.swarmLevel());
+        this.musicStartTick = -1L;
+        this.musicStopAtTick = -1L;
         this.spawner.clear();
         this.judgeTicks.clear();
         this.x = 0;
@@ -522,6 +596,9 @@ public final class SwarmManager
         this.active = false;
         this.state = State.IDLE;
         this.huge = 0;
+        this.music.stop(this.swarmLevel());
+        this.musicStartTick = -1L;
+        this.musicStopAtTick = -1L;
         this.spawner.clear();
         this.judgeTicks.clear();
         this.x = 0;

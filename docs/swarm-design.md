@@ -86,7 +86,7 @@
 | 片数 | `min(随机 2~4, floor(W_final / 4))`（单人最多 3 片；huge 只让**单片数量**变多，分片数不变） |
 | 每片范围 | 以片中心 ±3 格散布（`patchSpreadBlocks = 6`，即 7×7 列内取点） |
 | 每片最低权重 | 4 |
-| 片间最小间距 | ≥ 16 格 |
+| 片间最小间距 | ≥ 8 格 |
 | 视野要求 | 至少 1 片在玩家视野外；找不到则降级为任意合法点 |
 | 生成时限 | 全部在 10 秒内出完；**出完后**才开始波次间隔计时 |
 | 生成点校验 | **必须附着在方块上**，分两种支撑各占 1/2 概率：<br>① 地面：脚下方块顶面坚实（`isFaceSturdy(UP)`），碰撞箱底面贴方块顶；<br>② 天花板：上方方块底面坚实（`isFaceSturdy(DOWN)`），碰撞箱顶面贴天花板底面（蜘蛛 0.9 高 → y+0.1），由 `SpiderIdleGripGoal` 关重力贴住。<br>两种情况都要求单位碰撞箱 XYZ 三轴无碰撞（蜘蛛 1.4×0.9 需 2 格宽通道；洞穴蜘蛛 0.7×0.5 一格通道即可）；首选支撑找不到时自动尝试另一种 |
@@ -215,7 +215,7 @@ guardSpiderWeight = 1.5
 patchesMin = 2
 patchesMax = 4
 patchSpreadBlocks = 6
-patchMinDistance = 16
+patchMinDistance = 8
 minWeightPerPatch = 4.0
 spawnWindowSeconds = 10
 minDistanceFromPlayer = 4

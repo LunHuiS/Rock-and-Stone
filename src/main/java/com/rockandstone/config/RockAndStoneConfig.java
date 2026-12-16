@@ -135,7 +135,7 @@ public final class RockAndStoneConfig
                 .defineInRange("patchSpreadBlocks", 6, 1, 32);
         PATCH_MIN_DISTANCE = builder
                 .comment("Minimum distance between two patches.")
-                .defineInRange("patchMinDistance", 16, 0, 256);
+                .defineInRange("patchMinDistance", 8, 0, 256);
         MIN_WEIGHT_PER_PATCH = builder
                 .comment("Minimum weight a patch has to consume to be created.")
                 .defineInRange("minWeightPerPatch", 4.0D, 1.0D, 256.0D);

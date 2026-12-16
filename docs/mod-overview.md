@@ -113,7 +113,7 @@ com.rockandstone
 | 蜘蛛 / 洞穴蜘蛛 / 护卫蜘蛛 | 1.0 / 0.5 / 1.5（权重只消耗预算，三型等概率各 1/3） |
 | 玩家加成 | `×(1 + 0.25 × (N-1))`，封顶 1.75 |
 | 同屏上限 | 64（`sameScreenCap`） |
-| 分片数 | `min(随机 2~4, floor(W/4))`，片间 ≥ 16 格，片内以中心 ±3 格散布（`patchSpreadBlocks=6`）；huge 只增加**单片内的数量**，分片数不变 |
+| 分片数 | `min(随机 2~4, floor(W/4))`，片间 ≥ 8 格，片内以中心 ±3 格散布（`patchSpreadBlocks=6`）；huge 只增加**单片内的数量**，分片数不变 |
 | 每片最低权重 | 4 |
 | 生成窗口 | 10 秒内出完（`spawnWindowSeconds`） |
 | 距离 | 4 ~ 128 格；**正态分布**，均值 40、σ 24，峰值落在 32~48 格 |
@@ -156,7 +156,7 @@ com.rockandstone
 [probability] base=1.25 oneSwarmPerGameDay=true cooldownSeconds=600
 [spawn]   weightBudgetMin=8.0 weightBudgetMax=12.0 spiderWeight=1.0 caveSpiderWeight=0.5
           guardSpiderWeight=1.5
-          patchesMin=2 patchesMax=4 patchSpreadBlocks=6 patchMinDistance=16 minWeightPerPatch=4.0
+          patchesMin=2 patchesMax=4 patchSpreadBlocks=6 patchMinDistance=8 minWeightPerPatch=4.0
           spawnWindowSeconds=10 minDistanceFromPlayer=4 maxDistanceFromPlayer=128
           playerBonusPerExtra=0.25 playerBonusCap=1.75 sameScreenCap=64 particleLeadSeconds=2
 [waves]   wavesMin=3 wavesMax=5 waveIntervalSeconds=20 waveClearThresholdPercent=25

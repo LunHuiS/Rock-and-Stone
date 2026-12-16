@@ -22,7 +22,7 @@ public final class SwarmBroadcast
     private static final List<String> WARNINGS = List.of(WARNING_1, WARNING_2, WARNING_3);
 
     /** Duration of one line, in ticks (3 seconds). */
-    private static final int MESSAGE_TICKS = 60;
+    public static final int MESSAGE_TICKS = 60;
 
     private SwarmBroadcast()
     {
