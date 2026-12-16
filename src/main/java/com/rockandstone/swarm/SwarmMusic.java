@@ -1,11 +1,10 @@
 package com.rockandstone.swarm;
 
-import com.rockandstone.registry.ModSounds;
+import com.rockandstone.network.SwarmMusicPacket;
+import com.rockandstone.network.SwarmNetwork;
 import javax.annotation.Nullable;
-import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundSource;
 
 /**
  * Background music of a swarm.
@@ -13,6 +12,8 @@ import net.minecraft.sounds.SoundSource;
  * The track is not played at a world position: every player of the level receives it at their own
  * position, so it is not attenuated when the swarm spreads over a hundred blocks. The track is longer
  * than most swarms, but when it ends while the swarm is still running it is replayed after a short gap.
+ * <p>
+ * The clients own the playback, which is what allows a fade out instead of a hard cut.
  */
 public final class SwarmMusic
 {
@@ -21,8 +22,6 @@ public final class SwarmMusic
 
     /** Gap between the end of the track and its next playback. */
     private static final int RESTART_GAP_TICKS = 100;
-
-    private static final float VOLUME = 1.0F;
 
     private boolean playing;
     private int ticksLeft;
@@ -90,8 +89,7 @@ public final class SwarmMusic
 
         for (ServerPlayer player : level.players())
         {
-            player.connection.send(new ClientboundStopSoundPacket(
-                    ModSounds.SWARM_MUSIC.get().getLocation(), SoundSource.MUSIC));
+            SwarmNetwork.sendMusic(player, SwarmMusicPacket.FADE_OUT);
         }
     }
 
@@ -99,7 +97,7 @@ public final class SwarmMusic
     {
         for (ServerPlayer player : level.players())
         {
-            player.playNotifySound(ModSounds.SWARM_MUSIC.get(), SoundSource.MUSIC, VOLUME, 1.0F);
+            SwarmNetwork.sendMusic(player, SwarmMusicPacket.START);
         }
     }
 }

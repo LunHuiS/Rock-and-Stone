@@ -83,6 +83,7 @@ com.rockandstone
 | 渲染 | 模型贴到所踩方块面（连续 3 tick 稳定才倾斜；脚下有方块不倾斜） | `SpiderCeilingRenderHandler` |
 | 抬前腿 | 4 格内有敌对目标且目标不在上方时抬起前腿，攻击时下压；创造/旁观玩家不触发 | `SwarmSpiderModel` |
 | 精英蜘蛛 | **随机生成**的蜘蛛（原版/洞穴/护卫，含虫潮）有 **25%** 成为精英，永久携带 1 个药水效果。6 种效果各占**权重 1**：迅捷、抗性、力量、生命恢复、伤害吸收（各 I~III，同级平分 → 每级 1/18）、隐身（1/6）。效果无粒子（隐形精英真的看不见），Jade 面板会列出全部生效效果 | `event/EliteSpiderTrait` + `SwarmSpawner.spawnCreature` |
+| 虫潮音乐 | 首波前 3 秒起播 `rockandstone:swarm.music`（`run.ogg`，148.5 秒，走客户端 `TickableSoundInstance`）；播完停 5 秒后重播；最后一波存活 < 25% 或结束播报后 20 秒停止；停止时 **5 秒淡出**（`SwarmMusicPacket` 两种动作：START / FADE_OUT） | `swarm/SwarmMusic` + `client/SwarmMusicSound` |
 
 ---
 

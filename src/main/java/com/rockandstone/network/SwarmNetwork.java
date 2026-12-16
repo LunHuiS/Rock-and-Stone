@@ -40,6 +40,21 @@ public final class SwarmNetwork
                 .decoder(SwarmMessagePacket::decode)
                 .consumerMainThread(SwarmMessagePacket::handle)
                 .add();
+        CHANNEL.messageBuilder(SwarmMusicPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(SwarmMusicPacket::encode)
+                .decoder(SwarmMusicPacket::decode)
+                .consumerMainThread(SwarmMusicPacket::handle)
+                .add();
+    }
+
+    /**
+     * Sends one music command to a single player.
+     *
+     * @param action {@link SwarmMusicPacket#START} or {@link SwarmMusicPacket#FADE_OUT}
+     */
+    public static void sendMusic(ServerPlayer player, byte action)
+    {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new SwarmMusicPacket(action));
     }
 
     /**
