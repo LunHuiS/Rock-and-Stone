@@ -5,6 +5,8 @@ import com.rockandstone.network.SwarmNetwork;
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
 
 /**
  * Background music of a swarm.
@@ -17,6 +19,8 @@ import net.minecraft.server.level.ServerPlayer;
  */
 public final class SwarmMusic
 {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
     /** Length of {@code run.ogg} in ticks (148.5 seconds). */
     private static final int TRACK_TICKS = 2970;
 
@@ -41,6 +45,7 @@ public final class SwarmMusic
         this.gapLeft = 0;
         this.ticksLeft = TRACK_TICKS;
         this.play(level);
+        LOGGER.info("Swarm music started for {} player(s)", level.players().size());
     }
 
     public void tick(ServerLevel level)
@@ -56,6 +61,7 @@ public final class SwarmMusic
             {
                 this.ticksLeft = TRACK_TICKS;
                 this.play(level);
+                LOGGER.info("Swarm music restarted, the swarm is still running");
             }
             return;
         }
@@ -91,6 +97,7 @@ public final class SwarmMusic
         {
             SwarmNetwork.sendMusic(player, SwarmMusicPacket.FADE_OUT);
         }
+        LOGGER.info("Swarm music fading out");
     }
 
     private void play(ServerLevel level)

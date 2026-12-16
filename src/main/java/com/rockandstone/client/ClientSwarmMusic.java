@@ -1,10 +1,12 @@
 package com.rockandstone.client;
 
+import com.mojang.logging.LogUtils;
 import com.rockandstone.network.SwarmMusicPacket;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import org.slf4j.Logger;
 
 /**
  * Client side holder of the swarm music track.
@@ -15,6 +17,8 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public final class ClientSwarmMusic
 {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
     @Nullable
     private static SwarmMusicSound sound;
 
@@ -24,6 +28,7 @@ public final class ClientSwarmMusic
 
     public static void receive(byte action)
     {
+        LOGGER.info("Swarm music action {} received", action);
         if (action == SwarmMusicPacket.START)
         {
             start();
