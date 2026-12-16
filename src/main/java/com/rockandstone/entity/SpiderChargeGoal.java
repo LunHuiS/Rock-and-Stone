@@ -12,6 +12,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -50,6 +51,9 @@ public class SpiderChargeGoal extends Goal
 
     /** The mob counts as off-centre once it is this far away from the centre of its block. */
     private static final double EDGE_CENTER_THRESHOLD_SQR = 0.09D;
+
+    /** Fraction of the hitbox width that is cut away on each side when probing the floor. */
+    private static final double FLOOR_FOOTPRINT_INSET = 0.25D;
 
     /** Ticks without getting closer to the target before the mob tries the ceiling route. */
     private static final int STALL_TICKS = 20;
@@ -224,6 +228,11 @@ public class SpiderChargeGoal extends Goal
         this.mob.getNavigation().stop();
         // Keep the vanilla move control quiet: its forward push would drag the mob off the surface.
         this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
+        // Never jump: the move control and a leftover jump flag would lift the mob off the surface.
+        if (!this.mob.isInWater() && !this.mob.isInLava())
+        {
+            this.mob.setJumping(false);
+        }
         this.snapToGrip();
 
         if (this.escapeTicks > 0)
@@ -391,7 +400,7 @@ public class SpiderChargeGoal extends Goal
 
         for (Direction direction : PROBE_ORDER)
         {
-            if (!SurfaceProbe.touching(this.mob, direction, SurfaceProbe.CONTACT_OFFSET))
+            if (!this.touchingSurface(direction))
             {
                 continue;
             }
@@ -416,6 +425,27 @@ public class SpiderChargeGoal extends Goal
             }
         }
         return best;
+    }
+
+    /**
+     * @return {@code true} when the mob touches a block on the given side. The floor is probed with a
+     * footprint narrower than the hitbox, so a mob that walks over the edge of a step starts to
+     * descend at the edge instead of hovering past it and dropping late.
+     */
+    private boolean touchingSurface(Direction direction)
+    {
+        if (direction != Direction.DOWN)
+        {
+            return SurfaceProbe.touching(this.mob, direction, SurfaceProbe.CONTACT_OFFSET);
+        }
+
+        AABB box = this.mob.getBoundingBox();
+        double insetX = box.getXsize() * FLOOR_FOOTPRINT_INSET;
+        double insetZ = box.getZsize() * FLOOR_FOOTPRINT_INSET;
+        AABB probe = new AABB(
+                box.minX + insetX, box.minY - SurfaceProbe.CONTACT_OFFSET, box.minZ + insetZ,
+                box.maxX - insetX, box.minY + 0.01D, box.maxZ - insetZ);
+        return this.mob.level().getBlockCollisions(this.mob, probe).iterator().hasNext();
     }
 
     /**

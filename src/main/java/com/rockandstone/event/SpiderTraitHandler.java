@@ -7,6 +7,7 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.LeapAtTargetGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
@@ -83,6 +84,10 @@ public final class SpiderTraitHandler
         {
             spider.targetSelector.addGoal(SENSE_GOAL_PRIORITY, new SwarmSenseGoal(spider));
         }
+
+        // Vanilla spiders leap at their target, which lets them skip whole stairs. A spider that crawls
+        // along the blocks must never leave the surface, so the leap goal is dropped.
+        spider.goalSelector.removeAllGoals(goal -> goal instanceof LeapAtTargetGoal);
     }
 
     /**
