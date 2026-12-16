@@ -41,6 +41,15 @@ public final class SwarmSpawner
 
     private static final double EPSILON = 1.0E-6D;
 
+    /** Distance from the anchor where a patch is most likely to be placed. */
+    private static final double SPAWN_DISTANCE_PEAK = 40.0D;
+
+    /** Standard deviation of the spawn distance, so most patches land between roughly 16 and 64 blocks. */
+    private static final double SPAWN_DISTANCE_SPREAD = 24.0D;
+
+    /** Draws tried for a distance inside the configured ring before falling back to a uniform one. */
+    private static final int DISTANCE_SAMPLE_ATTEMPTS = 8;
+
     private final List<PlannedSpawn> planned = new ArrayList<>();
 
     /**
@@ -280,13 +289,33 @@ public final class SwarmSpawner
     }
 
     /**
+     * Distance from the anchor of one patch center. The distance follows a normal distribution, so the
+     * swarm mostly appears at a medium range instead of being spread evenly over the whole ring.
+     * <p>
+     * Draws outside of the configured ring are rejected instead of clamped, which would pile the patches
+     * up on the borders. When the ring is narrower than the peak the uniform fallback is used.
+     */
+    private double sampleDistance(RandomSource random, double minDistance, double maxDistance)
+    {
+        for (int attempt = 0; attempt < DISTANCE_SAMPLE_ATTEMPTS; attempt++)
+        {
+            double distance = SPAWN_DISTANCE_PEAK + random.nextGaussian() * SPAWN_DISTANCE_SPREAD;
+            if (distance >= minDistance && distance <= maxDistance)
+            {
+                return distance;
+            }
+        }
+        return minDistance + random.nextDouble() * Math.max(0.0D, maxDistance - minDistance);
+    }
+
+    /**
      * @return a legal position in the ring around the anchor, or {@code null} when none was found
      */
     private Vec3 randomPointAround(ServerLevel level, Vec3 center, RandomSource random)
     {
         double minDistance = RockAndStoneConfig.MIN_DISTANCE_FROM_PLAYER.get();
         double maxDistance = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get();
-        double distance = minDistance + random.nextDouble() * Math.max(0.0D, maxDistance - minDistance);
+        double distance = sampleDistance(random, minDistance, maxDistance);
         double angle = random.nextDouble() * Math.PI * 2.0D;
         double x = center.x + Math.cos(angle) * distance;
         double z = center.z + Math.sin(angle) * distance;

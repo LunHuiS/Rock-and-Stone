@@ -116,7 +116,7 @@ com.rockandstone
 | 分片数 | `min(随机 2~4, floor(W/4))`，片间 ≥ 16 格，片内散布 4×4 |
 | 每片最低权重 | 4 |
 | 生成窗口 | 10 秒内出完（`spawnWindowSeconds`） |
-| 距离 | 距锚点 4 ~ 128 格 |
+| 距离 | 4 ~ 128 格；**正态分布**，均值 40、σ 24，峰值落在 32~48 格 |
 | 预警粒子 | 生成前 2 秒，黑/灰/混合 dust，每批 30 颗、尺寸 1.3 |
 
 **生成点校验（`SwarmSpawner.spawnPositionAt`，最近一版）**
@@ -240,6 +240,7 @@ src/main/resources
 | 部位盒范围 / 命中容差 | `entity/GuardSpiderPart.java` / `GuardSpiderHitbox.PICK_INFLATE` |
 | 甲片几何、UV、贴图 | `client/GuardSpiderModel.createBodyLayer()` + 两张 png |
 | 护卫蜘蛛进虫潮的权重 / 类型概率 | `swarm/SwarmSpawner.startWave()` 的类型列表 + `[spawn] guardSpiderWeight` |
+| 刷新距离分布 | `swarm/SwarmSpawner.java` 的 `SPAWN_DISTANCE_PEAK` / `SPAWN_DISTANCE_SPREAD` |
 | 播报台词 | `lang/*.json` |
 
 ---
