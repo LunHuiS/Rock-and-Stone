@@ -39,17 +39,11 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     /** Forward tilt of the whole inverted V, always on so the legs never sit behind the body. */
     private static final float GUARD_FORWARD_YAW = 1.1F;
 
-    /** Extra knee lift while guarding, which swings the short shin up to vertical. */
-    private static final float GUARD_KNEE_LIFT = 0.95F;
+    /** Additional forward swing while guarding, which carries the knee clear of the head. */
+    private static final float GUARD_EXTRA_YAW = 0.45F;
 
-    /** Extra fold of the armoured arm while guarding, which makes it hang straight down. */
-    private static final float GUARD_ARM_STRAIGHTEN = 2.07F;
-
-    /** Forward lean of the whole foreleg while guarding, so the knee clears the front of the head. */
-    private static final float GUARD_LEAN = 1.3F;
-
-    /** Forward tilt of the armoured leg itself, so its far end reaches down in front of the mouth. */
-    private static final float GUARD_ARM_TILT = 0.6F;
+    /** Roll that turns the armoured arm from the resting V down to vertical while guarding. */
+    private static final float GUARD_ARM_STRAIGHTEN = 0.57F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
@@ -219,27 +213,18 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         if (entity.canGuardFace())
         {
             float strike = 1.0F - this.attackTime * 0.3F;
-            float yaw = GUARD_FORWARD_YAW * strike;
-            float knee = (FORELEG_KNEE_ROLL + GUARD_KNEE_LIFT * guard) * strike;
-            // The arm only folds once the leg has already swung to the front. Folding it at the same
-            // time as the swing makes it look like the plate turns backwards through the body.
-            float fold = Mth.clamp((guard - 0.5F) * 2.0F, 0.0F, 1.0F);
-            fold = fold * fold * (3.0F - 2.0F * fold);
-            float straighten = GUARD_ARM_STRAIGHTEN * fold * strike;
-            float lean = GUARD_LEAN * guard * strike;
+            // The whole leg swings forward by yaw alone: a vertical arm is not affected by yaw, so the
+            // knee moves in front of the head while the armoured leg simply drops to vertical with a
+            // small roll. Nothing rotates through the body any more.
+            float yaw = (GUARD_FORWARD_YAW + GUARD_EXTRA_YAW * guard) * strike;
+            float knee = FORELEG_KNEE_ROLL * strike;
+            float straighten = GUARD_ARM_STRAIGHTEN * guard * strike;
             this.rightFrontLeg.yRot = -yaw;
             this.leftFrontLeg.yRot = yaw;
             this.rightFrontLeg.zRot = knee;
             this.leftFrontLeg.zRot = -knee;
-            // Lean the upright V forward until the knee clears the front of the head, then swing the
-            // armoured leg down in front of the mouth. The counter roll keeps the plate from cutting
-            // into the head, leaving the gap the reference asks for.
-            this.rightFrontLeg.xRot += lean;
-            this.leftFrontLeg.xRot += lean;
             this.rightArmor.zRot = -FORELEG_ARM_ROLL - straighten;
             this.leftArmor.zRot = FORELEG_ARM_ROLL + straighten;
-            this.rightArmor.xRot = -lean + GUARD_ARM_TILT * fold * strike;
-            this.leftArmor.xRot = -lean + GUARD_ARM_TILT * fold * strike;
         }
 
         // The head tucks down behind the shields.
