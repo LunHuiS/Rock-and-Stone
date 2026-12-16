@@ -1,8 +1,11 @@
 package com.rockandstone.entity;
 
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -36,6 +39,10 @@ public class BladeSpider extends GuardSpider
     /** The blade is lighter and faster than the vanilla spider. */
     public static final double SPEED_FACTOR = 1.25D;
 
+    /** Every successful hit slows the victim: amplifier two is Slowness III, for five seconds. */
+    private static final int SLOW_EFFECT_AMPLIFIER = 2;
+    private static final int SLOW_EFFECT_DURATION_TICKS = 100;
+
     public BladeSpider(EntityType<? extends BladeSpider> type, Level level)
     {
         super(type, level);
@@ -51,13 +58,28 @@ public class BladeSpider extends GuardSpider
     }
 
     /**
+     * Every landed hit leaves Slowness III on the victim for five seconds, the signature move of the
+     * blade. The slow is applied only after the attack actually connected.
+     */
+    @Override
+    public boolean doHurtTarget(Entity target)
+    {
+        boolean hit = this.hurtWithCompensatedDamage(target);
+        if (hit && target instanceof LivingEntity living)
+        {
+            living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,
+                    SLOW_EFFECT_DURATION_TICKS, SLOW_EFFECT_AMPLIFIER), this);
+        }
+        return hit;
+    }
+
+    /**
      * Easy mode reduces player damage to {@code raw / 2 + 1}. Compensate this one attack so the
      * blade's final damage is exactly 2.5 times the vanilla spider's on every difficulty: 5 / 5 / 7.5
      * on Easy / Normal / Hard. Attribute modifiers and weapon enchantments are included in the
      * calculation, and the attribute base value is restored immediately afterwards.
      */
-    @Override
-    public boolean doHurtTarget(Entity target)
+    private boolean hurtWithCompensatedDamage(Entity target)
     {
         if (this.level().getDifficulty() != Difficulty.EASY || !(target instanceof Player player))
         {
