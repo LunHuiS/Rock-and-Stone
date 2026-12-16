@@ -6,6 +6,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * Spider model whose front legs act as arms: they are raised once a hostile target comes within four
@@ -75,7 +76,8 @@ public class SwarmSpiderModel<T extends Spider> extends SpiderModel<T>
 
     /**
      * The attack target is not synced to the client, so the renderer falls back to the closest player,
-     * which is what a spider actually hunts.
+     * which is what a spider actually hunts. Creative and spectator players are never hunted, so they
+     * must not make a spider raise its arms either.
      */
     private LivingEntity trackedTarget(T entity)
     {
@@ -84,7 +86,13 @@ public class SwarmSpiderModel<T extends Spider> extends SpiderModel<T>
         {
             return target;
         }
-        return entity.level().getNearestPlayer(entity, RAISE_RANGE);
+
+        Player player = entity.level().getNearestPlayer(entity, RAISE_RANGE);
+        if (player == null || player.isCreative() || player.isSpectator())
+        {
+            return null;
+        }
+        return player;
     }
 
     private float updateRaise(T entity, boolean inRange)
