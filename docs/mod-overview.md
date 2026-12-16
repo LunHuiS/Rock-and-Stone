@@ -1,0 +1,248 @@
+# Rock and Stone —— 模组现状总览
+
+> 用途：把至今为止所有已实现的内容汇总成一份可对照修改的清单。
+> 权威设计文档仍是 `docs/swarm-design.md`（虫潮）与本文件（全模组）。
+> 运行环境：Minecraft 1.20.1 / Forge 47.x（开发 47.4.10，测试实例 47.4.29）/ Java 17。
+> 语言约定：代码、注释、`mods.toml` 全英文；`en_us.json` 英文、`zh_cn.json` 中文。
+
+---
+
+## 1. 模组概况
+
+| 项 | 值 |
+|---|---|
+| mod id / 包名 | `rockandstone` / `com.rockandstone` |
+| 版本 | 0.1.0 |
+| 主类 | `RockAndStoneMod`（无参构造，`FMLJavaModLoadingContext` 取 mod 总线） |
+| 构建 | `gradlew build` → `build/libs/rockandstone-0.1.0.jar` |
+| 测试实例安装路径 | `C:\Reconstruct Element\mod test\.minecraft\versions\ros\mods\rockandstone-0.1.0.jar` |
+
+主类做的事：注册 `common` 配置、`SwarmNetwork` 频道、`ModEntities`（实体 + 刷怪蛋），
+并把 `SpiderTraitHandler`、`SpiderCollisionHandler`、`NaturalSpawnHandler`、
+`GuardSpiderArmorHandler`、`SwarmManager`、`DeepRockCommand` 挂到 Forge 事件总线。
+
+---
+
+## 2. 代码结构
+
+```
+com.rockandstone
+├─ RockAndStoneMod            主类
+├─ config/RockAndStoneConfig  common 配置（全部键见 §4.5）
+├─ registry/ModEntities       实体类型 + 护卫蜘蛛刷怪蛋 + 属性 + 创造页
+├─ network/SwarmNetwork       频道 rockandstone:swarm
+│   └─ SwarmMessagePacket     服务端 → 客户端（语言键 + 持续 tick）
+├─ client/
+│   ├─ ClientSwarmMessages    ActionBar 打字机
+│   ├─ SwarmRenderers         替换原版蜘蛛渲染器 + 注册护卫图层/渲染器
+│   ├─ SwarmSpiderModel       抬前腿动画
+│   ├─ SwarmSpiderRenderer / SwarmCaveSpiderRenderer
+│   ├─ SpiderCeilingRenderHandler  贴墙/贴顶的姿态倾斜
+│   ├─ GuardSpiderModel / GuardSpiderRenderer / GuardSpiderEyesLayer
+├─ entity/
+│   ├─ SpiderChargeGoal       冲锋/贴面移动/岩浆恐惧/天花板路线
+│   ├─ SpiderIdleGripGoal     无仇恨时的贴面待机
+│   ├─ SwarmSenseGoal         120 格隔墙索敌
+│   ├─ SpiderFacing           朝向唯一来源
+│   ├─ SurfaceProbe           方块表面探测工具
+│   ├─ GuardSpider            护卫蜘蛛实体
+│   ├─ GuardSpiderPart        11 个部位盒 + 护甲类型
+│   └─ GuardSpiderHitbox      射线 → 部位（含贴壁倾斜）
+├─ event/
+│   ├─ SpiderTraitHandler     原版蜘蛛通用强化注入
+│   ├─ SpiderCollisionHandler 蜘蛛之间不互相推挤（同队 NEVER）
+│   ├─ NaturalSpawnHandler    虫潮期间禁止自然刷怪
+│   └─ GuardSpiderArmorHandler 护卫蜘蛛护甲结算
+├─ swarm/
+│   ├─ SwarmManager           触发/计时/锚点/波次状态机
+│   ├─ SwarmSpawner           分片生成、落点校验、粒子预警
+│   └─ SwarmBroadcast         播报语言键
+└─ command/DeepRockCommand    /ras wave start|end|status
+```
+
+---
+
+## 3. 蜘蛛通用改造（原版 `minecraft:spider` + `minecraft:cave_spider` 永久生效）
+
+| 项 | 规则 | 代码位置 |
+|---|---|---|
+| 冲锋 AI | 距离 > 2.5 格进入冲锋，贴着方块表面爬行；1.5 格/秒吸附 | `SpiderChargeGoal` |
+| 冲锋速度 | `MOVEMENT_SPEED 0.3 × 1.8 ≈ 10.8 格/秒`（疾跑跳的 1.5 倍） | `SpiderTraitHandler.CHARGE_SPEED_MODIFIER` |
+| 距敌 2.5 格内 | 交回原版近战 | `SpiderChargeGoal.DROP_DISTANCE_SQR` |
+| 仇恨范围 | `FOLLOW_RANGE` = 120 | `SpiderTraitHandler.AGGRO_RANGE` |
+| 隔墙索敌 | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`，不受光照/昼夜影响 | `SwarmSenseGoal` |
+| 摔落免疫 | 取消 `LivingFallEvent` | `SpiderTraitHandler` |
+| 击退免疫 | 取消 `LivingKnockBackEvent` | 同上 |
+| 火/岩浆 | 受伤 → `forceEscape()` 逃离 60 tick；火/岩浆有 4 格「恐惧场」，绕不开时直接冲锋 20 tick | `SpiderChargeGoal` |
+| 天花板 | 目标在下方且卡住时找 4 格内的天花板边沿，爬边沿下爬（不再直落） | `SpiderChargeGoal` |
+| 朝向 | 移动速度 > 0.15 格/tick 时朝移动方向，静止时朝目标 | `SpiderFacing` |
+| 跳跃 | 普通蜘蛛移除 `LeapAtTargetGoal`；洞穴蜘蛛保留 | `SpiderTraitHandler` |
+| 护甲 | 普通蜘蛛 `ARMOR 1.0`；洞穴蜘蛛不加 | `SpiderTraitHandler.SPIDER_ARMOR` |
+| 互推 | 所有蜘蛛加入计分板队伍 `rockandstone_spiders`，碰撞规则 `NEVER` | `SpiderCollisionHandler` |
+| 渲染 | 模型贴到所踩方块面（连续 3 tick 稳定才倾斜；脚下有方块不倾斜） | `SpiderCeilingRenderHandler` |
+| 抬前腿 | 4 格内有敌对目标且目标不在上方时抬起前腿，攻击时下压；创造/旁观玩家不触发 | `SwarmSpiderModel` |
+
+---
+
+## 4. 虫潮系统
+
+### 4.1 触发条件
+
+| 条件 | 值 |
+|---|---|
+| 维度 | 仅主世界（`onlyOverworld`） |
+| Y | ≤ 40 视为地下（`maxY`） |
+| 遮挡 | 头顶必须有方块（`requireRoof`） |
+| 玩家 | 排除创造 / 旁观（`excludeCreativeAndSpectator`） |
+| 全局唯一 | 同一时间只能有一场虫潮 |
+| 每日限次 | 每游戏日 1 次（`oneSwarmPerGameDay`） |
+| 冷却 | 上一场「最后一波」播报起 600 秒（`cooldownSeconds`） |
+
+### 4.2 计时与概率
+
+- 地下累计 180 秒（`minUndergroundSeconds`）后开始判定；首次判定再等 60 秒（`firstJudgeDelaySeconds`）。
+- 之后每 60 秒（`judgeIntervalSeconds`）判定一次；状态扫描每 10 秒（`scanIntervalSeconds`）。
+- 概率 `y = 1.25 ^ x`（`base`），y ≥ 100 必触发。x 为全局共享的判定次数。
+- 锚点：最先满足条件的玩家；传送 → 跟随；下线 / 换维度 → 120 格内找继任者，找不到则取消。
+
+### 4.3 权重与分片
+
+| 项 | 值（默认） |
+|---|---|
+| 每波预算 | 8 ~ 12（`weightBudgetMin/Max`） |
+| 蜘蛛 / 洞穴蜘蛛 | 1.0 / 0.5 |
+| 玩家加成 | `×(1 + 0.25 × (N-1))`，封顶 1.75 |
+| 同屏上限 | 64（`sameScreenCap`） |
+| 分片数 | `min(随机 2~4, floor(W/4))`，片间 ≥ 16 格，片内散布 4×4 |
+| 每片最低权重 | 4 |
+| 生成窗口 | 10 秒内出完（`spawnWindowSeconds`） |
+| 距离 | 距锚点 8 ~ 120 格 |
+| 预警粒子 | 生成前 2 秒，黑/灰/混合 dust |
+
+**生成点校验（`SwarmSpawner.canSpawnAt`，最近一版）**
+
+1. 脚下方块必须 `isFaceSturdy(UP)` —— 不允许浮空生成；
+2. 该单位自身碰撞箱（`type.getDimensions()`）在 XYZ 三轴无碰撞：
+   - 蜘蛛 1.4×0.9 → 需要 2 格宽通道；
+   - 洞穴蜘蛛 0.7×0.5 → 一格通道即可。
+
+### 4.4 波次
+
+| 项 | 值 |
+|---|---|
+| 波数 | 2 ~ 4（`wavesMin/Max`） |
+| 波间隔 | 20 秒（`waveIntervalSeconds`），从上一波生成完成起算 |
+| 加速 | 本波存活 < 25% 时，间隔缩为 20%（4 秒） |
+| 强制结束 | 最后一波开始后 180 秒（`finalWaveTimeoutSeconds`） |
+| 个体存续 | 虫潮蜘蛛不设 persistent，事件结束后可自然消失 |
+
+### 4.5 播报与命令
+
+- ActionBar 逐字打字机，服务端只发语言键，客户端按自己语言渲染（`en_us` / `zh_cn`）。
+- 语言键：`rockandstone.swarm.warning1/2/3`、`rockandstone.swarm.final`。
+- 命令：`/ras wave start`、`/ras wave end`、`/ras wave status`，权限等级 `permissionLevel`（默认 2）。
+
+### 4.6 配置项（common，键名 = 代码默认值）
+
+```
+[general] enabled=true onlyOverworld=true maxY=40 requireRoof=true excludeCreativeAndSpectator=true
+[timing]  minUndergroundSeconds=180 firstJudgeDelaySeconds=60 judgeIntervalSeconds=60 scanIntervalSeconds=10
+[probability] base=1.25 oneSwarmPerGameDay=true cooldownSeconds=600
+[spawn]   weightBudgetMin=8.0 weightBudgetMax=12.0 spiderWeight=1.0 caveSpiderWeight=0.5
+          patchesMin=2 patchesMax=4 patchSpreadBlocks=4 patchMinDistance=16 minWeightPerPatch=4.0
+          spawnWindowSeconds=10 minDistanceFromPlayer=8 maxDistanceFromPlayer=120
+          playerBonusPerExtra=0.25 playerBonusCap=1.75 sameScreenCap=64 particleLeadSeconds=2
+[waves]   wavesMin=2 wavesMax=4 waveIntervalSeconds=20 waveClearThresholdPercent=25
+          waveIntervalShortenPercent=20 finalWaveTimeoutSeconds=180
+[commands] permissionLevel=2
+```
+
+---
+
+## 5. 护卫蜘蛛（Guard Spider）
+
+### 5.1 基本
+
+| 项 | 值 |
+|---|---|
+| 注册 id | `rockandstone:guard_spider` |
+| 生命 / 护甲 | 40 / 2.5（`GuardSpider.BASE_ARMOR`） |
+| 移动速度 | 0.3（与普通蜘蛛相同） |
+| 碰撞箱 | 1.4 × 0.9（底盘照抄原版） |
+| 刷怪蛋 | `rockandstone:guard_spider_spawn_egg`，创造页「刷怪蛋」 |
+| 掉落 | 线 2~6（抢夺 +0~2）、蜘蛛眼 0~2（抢夺 +0~1） |
+| 生成 | 目前只有刷怪蛋，**未进入虫潮权重表** |
+
+### 5.2 护甲规则
+
+| 部位 | 减伤 | 破坏条件 | 护甲损失 |
+|---|---|---|---|
+| 头 | 无 | 不可破（原版蜘蛛头，无甲片） | 0 |
+| 胸（body0）/ 腹（body1）外壳 | −50% | 一击即碎 | 各 −1 |
+| 两条前腿 | −50% | 护甲血量 8 点（按减伤后受到的伤害累计，≈原始 16 点） | 各 −0.5 |
+| 其余六条腿 | −50% | 一击即碎 | 各 −0.5 |
+
+- 命中已碎甲部位：伤害恢复正常（含 100% 本体）。
+- 爆炸：范围内所有盒一次判定，全部甲片一起碎，减伤只算一次。
+- 甲碎后不恢复；护甲属性下限 0；读档按已碎部位重算。
+- 碎甲表现：该甲片隐藏、露出肉体贴图，并抛几丁质 + 肉体粉尘。
+
+### 5.3 命中判定
+
+- 单实体 + 11 个模型空间 AABB（头/胸/腹/2 前腿/6 腿），**不建 PartEntity**。
+- 近战与弹射物：攻击射线经「偏航 + 贴壁倾斜」矩阵变换进模型空间后做 ray-AABB，取最近盒；
+  射线从盒间穿过时退化为「盒心离射线最近」。
+- 无方向伤害（火、毒等）不判部位、不破甲。
+
+### 5.4 模型与贴图
+
+- 继承 `SwarmSpiderModel`（保留抬前腿动画）。
+- 新增：胸/腹各一层加厚外壳（各方向 +1 单位）、两条前腿黑色厚护套（4×4 截面）、
+  其余六腿各一片棕色薄甲片（3×3 截面）。
+- 贴图 `assets/rockandstone/textures/entity/guard_spider.png`（128×128，肉体 + 几丁质两套配色）。
+- 眼睛独立发光层 `guard_spider_eyes.png`（同样 128×128）。
+
+---
+
+## 6. 资源清单
+
+```
+src/main/resources
+├─ _orig/mods.toml, _orig/pack.mcmeta        构建时渲染 UTF-8 模板
+├─ assets/rockandstone/lang/{en_us,zh_cn}.json
+├─ assets/rockandstone/models/item/guard_spider_spawn_egg.json
+├─ assets/rockandstone/textures/entity/guard_spider.png
+├─ assets/rockandstone/textures/entity/guard_spider_eyes.png
+└─ data/rockandstone/loot_tables/entities/guard_spider.json
+```
+
+语言键：`entity.rockandstone.guard_spider`、`item.rockandstone.guard_spider_spawn_egg`，
+以及 4 条虫潮播报键。
+
+---
+
+## 7. 细节修改速查（想改哪里 → 改哪个文件）
+
+| 想调的东西 | 位置 |
+|---|---|
+| 虫潮触发概率 / 时长 / 冷却 | `config/RockAndStoneConfig.java`（`[timing]` `[probability]`） |
+| 每波数量、权重、分片、距离 | 同上（`[spawn]` `[waves]`） |
+| 冲锋速度、仇恨范围、普通蜘蛛护甲 | `event/SpiderTraitHandler.java` 顶部常量 |
+| 贴面吸附、绕障、岩浆恐惧、天花板路线 | `entity/SpiderChargeGoal.java` 顶部常量 |
+| 抬前腿距离 / 平滑速度 | `client/SwarmSpiderModel.java` 常量 |
+| 贴墙渲染倾斜的稳定性 | `client/SpiderCeilingRenderHandler.java`（`CONTACT_STABLE_TICKS`） |
+| 护卫蜘蛛血量 / 护甲 / 减伤 / 前腿护甲血量 | `entity/GuardSpider.java`（`createAttributes`、`ARMOR_DAMAGE_MULTIPLIER`、`FRONT_LEG_ARMOR_HEALTH`） |
+| 各部位护甲损失 | `entity/GuardSpiderPart.Armor` 的构造参数 |
+| 部位盒范围 / 命中容差 | `entity/GuardSpiderPart.java` / `GuardSpiderHitbox.PICK_INFLATE` |
+| 甲片几何、UV、贴图 | `client/GuardSpiderModel.createBodyLayer()` + 两张 png |
+| 护卫蜘蛛是否进虫潮 | `swarm/SwarmSpawner`（目前只按 `spider` / `cave_spider` 两种生成） |
+| 播报台词 | `lang/*.json` |
+
+---
+
+## 8. 已知取舍 / 待办
+
+1. 护卫蜘蛛没有进入虫潮权重表，只在创造模式刷怪蛋里；要进虫潮需在 `SwarmSpawner` 加权重与类型选择。
+2. 护卫蜘蛛的护甲属性会被 Jade 取整显示（2.5 → 2），属显示行为，不是数值问题。
+3. 部位命中在「贴墙且完全静止」时用的是偏航方向而非实际移动方向，极端情况下前后判定可能偏差。
+4. 原版蜘蛛的护甲 1.0 只走 `Attributes.ARMOR`，没有部位概念。
