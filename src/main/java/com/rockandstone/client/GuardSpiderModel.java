@@ -45,9 +45,6 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     /** Extra fold of the armoured arm while guarding, which makes it hang straight down. */
     private static final float GUARD_ARM_STRAIGHTEN = 2.07F;
 
-    /** Forward lean of the whole foreleg while guarding, so the knee ends up in front of the head. */
-    private static final float GUARD_LEAN = 1.0F;
-
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
 
@@ -219,19 +216,12 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
             float yaw = GUARD_FORWARD_YAW * strike;
             float knee = (FORELEG_KNEE_ROLL + GUARD_KNEE_LIFT * guard) * strike;
             float straighten = GUARD_ARM_STRAIGHTEN * guard * strike;
-            float lean = GUARD_LEAN * guard * strike;
             this.rightFrontLeg.yRot = -yaw;
             this.leftFrontLeg.yRot = yaw;
             this.rightFrontLeg.zRot = knee;
             this.leftFrontLeg.zRot = -knee;
-            // Lean the upright V forward so its knee sits in front of the head, then counter rotate
-            // the armoured arm so it still hangs straight down from there.
-            this.rightFrontLeg.xRot += lean;
-            this.leftFrontLeg.xRot += lean;
             this.rightArmor.zRot = -FORELEG_ARM_ROLL - straighten;
             this.leftArmor.zRot = FORELEG_ARM_ROLL + straighten;
-            this.rightArmor.xRot = -lean;
-            this.leftArmor.xRot = -lean;
         }
 
         // The head tucks down behind the shields.
