@@ -43,7 +43,7 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     private static final float GUARD_EXTRA_YAW = 0.34F;
 
     /** Roll that tilts the armoured legs inward, so the two of them form a V in front of the face. */
-    private static final float GUARD_ARM_STRAIGHTEN = 1.25F;
+    private static final float GUARD_ARM_STRAIGHTEN = 1.45F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
