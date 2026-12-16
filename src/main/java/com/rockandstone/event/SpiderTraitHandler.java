@@ -7,6 +7,7 @@ import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
 import com.rockandstone.swarm.SwarmManager;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -19,6 +20,8 @@ import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
+import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 /**
@@ -198,6 +201,20 @@ public final class SpiderTraitHandler
                 chargeGoal.forceEscape();
                 return;
             }
+        }
+    }
+
+    /**
+     * Vanilla spiders already reject poison. Denying the Forge event as well keeps that rule absolute
+     * for vanilla spiders, cave spiders and every mod subclass, even if another mod tries to allow it.
+     */
+    @SubscribeEvent
+    public static void onMobEffectApplicable(MobEffectEvent.Applicable event)
+    {
+        if (event.getEntity() instanceof Spider
+                && event.getEffectInstance().getEffect() == MobEffects.POISON)
+        {
+            event.setResult(Event.Result.DENY);
         }
     }
 

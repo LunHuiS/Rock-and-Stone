@@ -81,6 +81,8 @@ com.rockandstone
 | 朝向 | 移动速度 > 0.15 格/tick 时朝移动方向，静止时朝目标 | `SpiderFacing` |
 | 跳跃 | 普通蜘蛛移除 `LeapAtTargetGoal`；洞穴蜘蛛保留 | `SpiderTraitHandler` |
 | 护甲 | 普通蜘蛛 `ARMOR 1.0`；洞穴蜘蛛不加 | `SpiderTraitHandler.SPIDER_ARMOR` |
+| 节肢类型 | 原版蜘蛛、洞穴蜘蛛、护卫与刀锋均为 `MobType.ARTHROPOD`，节肢杀手附魔正常生效 | 模组蜘蛛继承 `Spider#getMobType()` |
+| 中毒免疫 | 所有原版及本模组蜘蛛都不能受到中毒效果；Forge 效果事件统一拒绝，避免其他模组重新允许中毒 | `SpiderTraitHandler.onMobEffectApplicable` |
 | 互推 | 所有蜘蛛加入计分板队伍 `rockandstone_spiders`，碰撞规则 `NEVER` | `SpiderCollisionHandler` |
 | 渲染 | 模型贴到所踩方块面（连续 3 tick 稳定才倾斜；脚下有方块不倾斜） | `SpiderCeilingRenderHandler` |
 | 抬前腿 | 4 格内有敌对目标且目标不在上方时抬起前腿，攻击时下压；创造/旁观玩家不触发 | `SwarmSpiderModel` |
@@ -180,6 +182,7 @@ com.rockandstone
 |---|---|
 | 注册 id | `rockandstone:guard_spider` |
 | 生命 / 护甲 | 40 / 2.5（`GuardSpider.BASE_ARMOR`） |
+| 攻击力 | 简单 / 普通 / 困难 = **2 / 2 / 3**，与原版蜘蛛同步 |
 | 移速 | `0.225` = `BASE_SPEED 0.3 × SPEED_FACTOR 0.75`；冲锋与近身移动都乘在这个属性上，所以自动同比例变慢（冲锋 ≈5.6 格/秒，8 格内 ≈4.0 格/秒） |
 | 移动速度 | 0.3（与普通蜘蛛相同） |
 | 碰撞箱 | 1.4 × 0.9（底盘照抄原版） |
@@ -229,6 +232,7 @@ com.rockandstone
 |---|---|
 | 生命 | **22.4**（蜘蛛 16 × 1.4） |
 | 护甲 | **1.4**（蜘蛛 1.0 × 1.4） |
+| 攻击力 | 简单 / 普通 / 困难 = **5 / 5 / 7.5**，严格为原版蜘蛛的 2.5 倍；简单难度补偿原版减伤公式 |
 | 移速 | `0.375` = `BASE_SPEED 0.3 × SPEED_FACTOR 1.25`，冲锋/近身自动同比例（冲锋 ≈9.4、近身 ≈6.7 格/秒） |
 | 生成 | 刷怪蛋 + 虫潮（`bladeSpiderWeight` 默认 **1.5**） |
 | 代码 | `entity/BladeSpider.java`（**继承 `GuardSpider`**，复用部位盒/护甲掩码/命中判定） |
@@ -288,12 +292,12 @@ src/main/resources
 | 贴面吸附、绕障、岩浆恐惧、天花板路线 | `entity/SpiderChargeGoal.java` 顶部常量 |
 | 抬前腿距离 / 平滑速度 | `client/SwarmSpiderModel.java` 常量 |
 | 贴墙渲染倾斜的稳定性 | `client/SpiderCeilingRenderHandler.java`（`CONTACT_STABLE_TICKS`） |
-| 护卫蜘蛛血量 / 护甲 / 移速 / 减伤 / 前腿护甲血量 | `entity/GuardSpider.java`（`createAttributes`、`BASE_SPEED`、`SPEED_FACTOR`、`ARMOR_DAMAGE_MULTIPLIER`、`FRONT_LEG_ARMOR_HEALTH`） |
+| 护卫蜘蛛血量 / 护甲 / 攻击 / 移速 / 减伤 / 前腿护甲血量 | `entity/GuardSpider.java`（`createAttributes`、`VANILLA_ATTACK_DAMAGE`、`BASE_SPEED`、`SPEED_FACTOR`、`ARMOR_DAMAGE_MULTIPLIER`、`FRONT_LEG_ARMOR_HEALTH`） |
 | 各部位护甲损失 | `entity/GuardSpiderPart.Armor` 的构造参数 |
 | 部位盒范围 / 命中容差 | `entity/GuardSpiderPart.java` / `GuardSpiderHitbox.PICK_INFLATE` |
 | 甲片几何、UV、贴图 | `client/GuardSpiderModel.createBodyLayer()` + 两张 png |
 | 护卫蜘蛛进虫潮的权重 / 类型概率 | `swarm/SwarmSpawner.startWave()` 的类型列表 + `[spawn] guardSpiderWeight` |
-| 刀锋蜘蛛数值（血/甲/速/权重） | `entity/BladeSpider.java` + `[spawn] bladeSpiderWeight` |
+| 刀锋蜘蛛数值（血/甲/攻击/速/权重） | `entity/BladeSpider.java` + `[spawn] bladeSpiderWeight` |
 | 刀锋绒毛/刀的造型 | `client/BladeSpiderModel.java`（毛刺在 `spike()`，刀在 `blade()`） |
 | 精英概率 / 精英效果池 | `event/EliteSpiderTrait.java` 的 `ELITE_CHANCE` 与 `EFFECTS` |
 | 播种距离分布 | `swarm/SwarmSpawner.java` 的 `SPAWN_DISTANCE_PEAK` / `SPAWN_DISTANCE_SPREAD` |

@@ -65,6 +65,9 @@ public class GuardSpider extends Spider
      */
     public static final double BASE_SPEED = 0.3D;
 
+    /** Vanilla spider attack damage before the player's difficulty scaling is applied. */
+    public static final double VANILLA_ATTACK_DAMAGE = 2.0D;
+
     /** The guard is heavier and slower than the vanilla spider. */
     public static final double SPEED_FACTOR = 0.75D;
 
@@ -72,6 +75,7 @@ public class GuardSpider extends Spider
     {
         return Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH, 40.0D)
+                .add(Attributes.ATTACK_DAMAGE, VANILLA_ATTACK_DAMAGE)
                 .add(Attributes.MOVEMENT_SPEED, BASE_SPEED * SPEED_FACTOR)
                 .add(Attributes.ARMOR, BASE_ARMOR);
     }

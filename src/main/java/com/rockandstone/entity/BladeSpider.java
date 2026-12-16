@@ -1,9 +1,14 @@
 package com.rockandstone.entity;
 
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
 
 /**
@@ -24,6 +29,9 @@ public class BladeSpider extends GuardSpider
     /** Armour of the blade, 1.4 times the single armour point of a vanilla spider. */
     private static final double BASE_ARMOR = 1.0D * 1.4D;
 
+    /** Attack of the blade, 2.5 times the vanilla spider's attack. */
+    private static final double BASE_ATTACK_DAMAGE = VANILLA_ATTACK_DAMAGE * 2.5D;
+
     /** The blade is lighter and faster than the vanilla spider. */
     public static final double SPEED_FACTOR = 1.25D;
 
@@ -36,8 +44,43 @@ public class BladeSpider extends GuardSpider
     {
         return Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH, MAX_HEALTH)
+                .add(Attributes.ATTACK_DAMAGE, BASE_ATTACK_DAMAGE)
                 .add(Attributes.MOVEMENT_SPEED, BASE_SPEED * SPEED_FACTOR)
                 .add(Attributes.ARMOR, BASE_ARMOR);
+    }
+
+    /**
+     * Easy mode reduces player damage to {@code raw / 2 + 1}. Compensate this one attack so the
+     * blade's final damage is exactly 2.5 times the vanilla spider's on every difficulty: 5 / 5 / 7.5
+     * on Easy / Normal / Hard. Attribute modifiers and weapon enchantments are included in the
+     * calculation, and the attribute base value is restored immediately afterwards.
+     */
+    @Override
+    public boolean doHurtTarget(Entity target)
+    {
+        if (this.level().getDifficulty() != Difficulty.EASY || !(target instanceof Player player))
+        {
+            return super.doHurtTarget(target);
+        }
+
+        AttributeInstance attack = this.getAttribute(Attributes.ATTACK_DAMAGE);
+        double normalDamage = this.getAttributeValue(Attributes.ATTACK_DAMAGE)
+                + EnchantmentHelper.getDamageBonus(this.getMainHandItem(), player.getMobType());
+        if (normalDamage <= 2.0D)
+        {
+            return super.doHurtTarget(target);
+        }
+
+        double baseDamage = attack.getBaseValue();
+        attack.setBaseValue(baseDamage + normalDamage - 2.0D);
+        try
+        {
+            return super.doHurtTarget(target);
+        }
+        finally
+        {
+            attack.setBaseValue(baseDamage);
+        }
     }
 
     @Override
