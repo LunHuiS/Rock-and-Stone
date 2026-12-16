@@ -42,11 +42,14 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     /** Additional forward swing while guarding, which carries the knee clear of the head. */
     private static final float GUARD_EXTRA_YAW = 0.34F;
 
-    /** Roll that turns the armoured arm from the resting V down to vertical while guarding. */
-    private static final float GUARD_ARM_STRAIGHTEN = 1.25F;
+    /** Extra lift of the movable joint while guarding, thirty degrees above the resting pose. */
+    private static final float GUARD_KNEE_LIFT = 0.524F;
 
-    /** Yaw of each armoured leg, 22.5 degrees off vertical, so the pair opens into a 45 degree V. */
-    private static final float GUARD_ARM_TILT = 0.393F;
+    /** Roll that turns the armoured arm from the resting V down to vertical while guarding. */
+    private static final float GUARD_ARM_STRAIGHTEN = 1.774F;
+
+    /** Yaw of each armoured leg, 27.5 degrees off vertical, so the pair opens into a 55 degree V. */
+    private static final float GUARD_ARM_TILT = 0.48F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
@@ -220,7 +223,7 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
             // knee moves in front of the head while the armoured leg simply drops to vertical with a
             // small roll. Nothing rotates through the body any more.
             float yaw = (GUARD_FORWARD_YAW + GUARD_EXTRA_YAW * guard) * strike;
-            float knee = FORELEG_KNEE_ROLL * strike;
+            float knee = (FORELEG_KNEE_ROLL + GUARD_KNEE_LIFT * guard) * strike;
             float straighten = GUARD_ARM_STRAIGHTEN * guard * strike;
             this.rightFrontLeg.yRot = -yaw;
             this.leftFrontLeg.yRot = yaw;
