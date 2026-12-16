@@ -40,10 +40,10 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     private static final float GUARD_FORWARD_YAW = 1.1F;
 
     /** Additional forward swing while guarding, which carries the knee clear of the head. */
-    private static final float GUARD_EXTRA_YAW = 0.45F;
+    private static final float GUARD_EXTRA_YAW = 0.55F;
 
     /** Roll that turns the armoured arm from the resting V down to vertical while guarding. */
-    private static final float GUARD_ARM_STRAIGHTEN = 0.57F;
+    private static final float GUARD_ARM_STRAIGHTEN = 1.12F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
