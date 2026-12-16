@@ -30,11 +30,14 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     public static final ModelLayerLocation LAYER =
             new ModelLayerLocation(new ResourceLocation(RockAndStoneMod.MOD_ID, "guard_spider"), "main");
 
-    /** Forward tilt of the raised front legs, so the shields stand in front of the face. */
-    private static final float GUARD_FORWARD_YAW = 0.35F;
+    /** Forward tilt of the raised front legs. */
+    private static final float GUARD_FORWARD_YAW = 0.55F;
 
-    /** Roll that lifts the front legs to a nearly vertical shield in front of the face. */
-    private static final float GUARD_RAISE_ROLL = 1.42F;
+    /** Roll that lifts the upper front leg. */
+    private static final float GUARD_LIFT_ROLL = 0.9F;
+
+    /** Extra roll of the big forearm plate, so the leg folds into the W shaped guard silhouette. */
+    private static final float GUARD_ELBOW_ROLL = 0.8F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
@@ -182,21 +185,28 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         float guard = this.updateGuard(entity);
         if (guard <= 0.0F)
         {
+            this.rightFrontArmor.zRot = 0.0F;
+            this.leftFrontArmor.zRot = 0.0F;
             return;
         }
 
-        // Both front legs stand up side by side as vertical shields in front of the face, angled a
-        // little forward and outward, exactly like the guard in the reference footage. A strike drops
-        // them a bit so the attack animation still shows while the guard is up.
-        float lift = GUARD_RAISE_ROLL * (1.0F - this.attackTime * 0.45F) * guard;
+        // The foreleg folds at the elbow: the upper arm swings up and forward, the big shield plate
+        // bends further up behind it, so both front legs together read as the W shaped guard of the
+        // reference artwork. The big leftmost stroke of the W is the forearm plate, which ends up in
+        // front of the face. A strike unfolds them a little so the attack animation stays visible.
+        float strike = 1.0F - this.attackTime * 0.4F;
+        float lift = GUARD_LIFT_ROLL * strike * guard;
+        float elbow = GUARD_ELBOW_ROLL * strike * guard;
         float forward = GUARD_FORWARD_YAW * guard;
         this.rightFrontLeg.yRot = -forward;
         this.rightFrontLeg.zRot = lift;
         this.leftFrontLeg.yRot = forward;
         this.leftFrontLeg.zRot = -lift;
+        this.rightFrontArmor.zRot = elbow;
+        this.leftFrontArmor.zRot = -elbow;
 
         // The head tucks down behind the shields.
-        this.head.xRot += 0.28F * guard;
+        this.head.xRot += 0.24F * guard;
     }
 
     private float updateGuard(T entity)

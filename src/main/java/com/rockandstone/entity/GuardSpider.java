@@ -52,7 +52,7 @@ public class GuardSpider extends Spider
     /** Ticks the face guard stays up before it ends. */
     private static final int GUARD_DURATION_TICKS = 100;
 
-    /** Ticks before the face guard can be triggered again, counted from its activation. */
+    /** Ticks before the face guard can be triggered again, counted from the end of the skill. */
     private static final int GUARD_COOLDOWN_TICKS = 100;
 
     /** Halves the movement speed while the front legs shield the face. */
@@ -161,7 +161,6 @@ public class GuardSpider extends Spider
         }
 
         this.guardTicks = GUARD_DURATION_TICKS;
-        this.guardCooldown = GUARD_COOLDOWN_TICKS;
         this.entityData.set(DATA_GUARDING, true);
 
         AttributeInstance speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -200,6 +199,9 @@ public class GuardSpider extends Spider
     private void stopFaceGuard()
     {
         this.entityData.set(DATA_GUARDING, false);
+        // The cooldown only starts once the shield is down, so the skill is unavailable for another
+        // five seconds after it ends.
+        this.guardCooldown = GUARD_COOLDOWN_TICKS;
         AttributeInstance speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null)
         {
