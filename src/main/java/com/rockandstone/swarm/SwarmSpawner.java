@@ -71,9 +71,12 @@ public final class SwarmSpawner
     /**
      * Plans one wave.
      *
+     * @param weightMultiplier multiplier applied to the weight budget of the wave, {@code 1} for normal
+     * @param screenCap        maximum amount of living swarm creatures, {@code <= aliveSwarm} plans nothing
      * @return the amount of creatures that were scheduled (0 when the budget or the space is exhausted)
      */
-    public int startWave(ServerLevel level, Vec3 center, ServerPlayer anchor, int aliveSwarm, RandomSource random)
+    public int startWave(ServerLevel level, Vec3 center, ServerPlayer anchor, int aliveSwarm,
+                         double weightMultiplier, int screenCap, RandomSource random)
     {
         double weightMin = RockAndStoneConfig.WEIGHT_BUDGET_MIN.get();
         double weightMax = RockAndStoneConfig.WEIGHT_BUDGET_MAX.get();
@@ -83,9 +86,9 @@ public final class SwarmSpawner
         double bonus = Math.min(
                 1.0D + RockAndStoneConfig.PLAYER_BONUS_PER_EXTRA.get() * (nearbyPlayers - 1),
                 RockAndStoneConfig.PLAYER_BONUS_CAP.get());
-        double totalWeight = budget * bonus;
+        double totalWeight = budget * bonus * Math.max(0.0D, weightMultiplier);
 
-        int capLeft = RockAndStoneConfig.SAME_SCREEN_CAP.get() - aliveSwarm;
+        int capLeft = screenCap - aliveSwarm;
         if (capLeft <= 0)
         {
             return 0;

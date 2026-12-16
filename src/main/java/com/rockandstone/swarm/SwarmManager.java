@@ -43,6 +43,15 @@ public final class SwarmManager
     private static final int ALIVE_CACHE_TICKS = 10;
     private static final long DAY_LENGTH = 24000L;
 
+    /** Weight budget multiplier of a forced start, indexed by the huge level of the command. */
+    private static final double[] HUGE_WEIGHT_MULTIPLIER = {1.0D, 1.5D, 2.0D};
+
+    /** Extra same screen capacity per huge level. */
+    private static final int HUGE_CAP_PER_LEVEL = 16;
+
+    /** Hard upper bound of the same screen capacity, reached at huge 2. */
+    private static final int HUGE_CAP_LIMIT = 96;
+
     @Nullable
     private static SwarmManager instance;
 
@@ -71,6 +80,9 @@ public final class SwarmManager
     private long lastSwarmDay = Long.MIN_VALUE;
     private int cachedAlive;
     private long aliveCacheUntil;
+
+    /** Huge level of the running swarm, {@code 0} for a normal one. */
+    private int huge;
 
     private SwarmManager(MinecraftServer server)
     {
@@ -135,15 +147,17 @@ public final class SwarmManager
     /**
      * Forced start centred on the given player, independent of dimension and underground state.
      *
+     * @param huge huge level, {@code 0} for the normal weight budget, {@code 1} or {@code 2} to scale it
      * @return {@code false} when another swarm is already running
      */
-    public boolean startForced(ServerPlayer player)
+    public boolean startForced(ServerPlayer player, int huge)
     {
         if (this.active)
         {
             return false;
         }
-        this.startSwarm(player.serverLevel(), player.position(), player.getUUID(), true);
+        int clamped = Math.max(0, Math.min(huge, HUGE_WEIGHT_MULTIPLIER.length - 1));
+        this.startSwarm(player.serverLevel(), player.position(), player.getUUID(), true, clamped);
         return true;
     }
 
@@ -163,6 +177,7 @@ public final class SwarmManager
         this.active = false;
         this.state = State.IDLE;
         this.stateTimer = 0;
+        this.huge = 0;
         this.spawner.clear();
         this.judgeTicks.clear();
         this.x = 0;
@@ -178,8 +193,31 @@ public final class SwarmManager
         }
         ServerLevel level = this.swarmLevel();
         int alive = level == null ? 0 : this.aliveCount(level);
+        String hugeText = this.huge > 0 ? " | huge " + this.huge + " (x" + hugeWeightMultiplier() + ")" : "";
         return "Swarm active | wave " + this.currentWave + "/" + this.totalWaves
-                + " | remaining " + alive + " | x=" + this.x;
+                + " | remaining " + alive + " | x=" + this.x + hugeText;
+    }
+
+    /**
+     * @return the weight budget multiplier of the running swarm, {@code 1} for a normal one
+     */
+    private double hugeWeightMultiplier()
+    {
+        return HUGE_WEIGHT_MULTIPLIER[this.huge];
+    }
+
+    /**
+     * @return the same screen capacity of the running swarm, raised by the huge level and capped so a
+     * huge 2 swarm tops out at {@link #HUGE_CAP_LIMIT} creatures
+     */
+    private int screenCap()
+    {
+        int configured = RockAndStoneConfig.SAME_SCREEN_CAP.get();
+        if (this.huge <= 0)
+        {
+            return configured;
+        }
+        return Math.max(configured, Math.min(HUGE_CAP_LIMIT, configured + HUGE_CAP_PER_LEVEL * this.huge));
     }
 
     /**
@@ -269,7 +307,7 @@ public final class SwarmManager
         double chance = Math.pow(RockAndStoneConfig.BASE.get(), this.x);
         if (chance >= 100.0D || this.random.nextDouble() * 100.0D < chance)
         {
-            this.startSwarm(player.serverLevel(), player.position(), player.getUUID(), false);
+            this.startSwarm(player.serverLevel(), player.position(), player.getUUID(), false, 0);
         }
     }
 
@@ -396,8 +434,9 @@ public final class SwarmManager
         }
 
         this.state = State.GENERATING;
-        int planned = this.spawner.startWave(level, this.center, this.anchorPlayer(), this.aliveCount(level), this.random);
-        LOGGER.info("Swarm wave {}/{} planned {} creatures", wave, this.totalWaves, planned);
+        int planned = this.spawner.startWave(level, this.center, this.anchorPlayer(), this.aliveCount(level),
+                hugeWeightMultiplier(), screenCap(), this.random);
+        LOGGER.info("Swarm wave {}/{} planned {} creatures (huge: {})", wave, this.totalWaves, planned, this.huge);
 
         if (!this.spawner.isGenerating())
         {
@@ -438,8 +477,9 @@ public final class SwarmManager
         }
     }
 
-    private void startSwarm(ServerLevel level, Vec3 center, UUID anchorId, boolean forced)
+    private void startSwarm(ServerLevel level, Vec3 center, UUID anchorId, boolean forced, int huge)
     {
+        this.huge = huge;
         this.active = true;
         this.state = State.WARNING;
         this.stateTimer = forced ? 0 : this.randomBetween(10, 15) * TICKS_PER_SECOND;
@@ -457,14 +497,15 @@ public final class SwarmManager
         SwarmBroadcast.send(level, SwarmBroadcast.randomWarning(this.random));
         level.playSound(null, center.x, center.y, center.z, SoundEvents.RAID_HORN.get(), SoundSource.HOSTILE, 1.0F, 1.0F);
 
-        LOGGER.info("Glyphid swarm started in {} with {} waves (forced: {})",
-                level.dimension().location(), this.totalWaves, forced);
+        LOGGER.info("Glyphid swarm started in {} with {} waves (forced: {}, huge: {})",
+                level.dimension().location(), this.totalWaves, forced, this.huge);
     }
 
     private void finishSwarm()
     {
         this.active = false;
         this.state = State.IDLE;
+        this.huge = 0;
         this.spawner.clear();
         this.judgeTicks.clear();
         this.x = 0;
@@ -480,6 +521,7 @@ public final class SwarmManager
         int cleaned = killSwarmCreatures(this.server);
         this.active = false;
         this.state = State.IDLE;
+        this.huge = 0;
         this.spawner.clear();
         this.judgeTicks.clear();
         this.x = 0;

@@ -143,7 +143,10 @@ com.rockandstone
 
 - ActionBar 逐字打字机，服务端只发语言键，客户端按自己语言渲染（`en_us` / `zh_cn`）。
 - 语言键：`rockandstone.swarm.warning1/2/3`、`rockandstone.swarm.final`。
-- 命令：`/ras wave start`、`/ras wave end`、`/ras wave status`，权限等级 `permissionLevel`（默认 2）。
+- 命令：`/ras wave start`、`/ras wave start with huge 1|2`、`/ras wave end`、`/ras wave status`，
+  权限等级 `permissionLevel`（默认 2）。
+- `huge 1` → 每波权重预算 ×1.5、同屏上限 80；`huge 2` → ×2.0、上限 96（封顶 96）。
+  乘数作用在**权重预算**上而非只数；自然虫潮永远按 100% 预算与配置上限运行。
 
 ### 4.6 配置项（common，键名 = 代码默认值）
 
