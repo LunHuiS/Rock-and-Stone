@@ -6,11 +6,10 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Spider;
-import net.minecraft.world.phys.AABB;
 
 /**
  * Spider model whose front legs act as arms: they are raised once a hostile target comes within four
- * blocks and swing back down while the spider attacks.
+ * blocks while the spider is not above it, and swing back down while the spider attacks.
  * <p>
  * The front legs of the vanilla model point sideways, so rotating them around their local Z axis by
  * ninety degrees makes them stand up like raised arms.
@@ -34,9 +33,6 @@ public class SwarmSpiderModel<T extends Spider> extends SpiderModel<T>
 
     /** Height difference below which the target counts as being on the same level as the spider. */
     private static final double SAME_LEVEL_TOLERANCE = 0.25D;
-
-    /** Probe distance used to detect the block above the hitbox. */
-    private static final double CONTACT_OFFSET = 0.08D;
 
     private static final String RIGHT_FRONT_LEG = "right_front_leg";
     private static final String LEFT_FRONT_LEG = "left_front_leg";
@@ -67,14 +63,12 @@ public class SwarmSpiderModel<T extends Spider> extends SpiderModel<T>
 
         LivingEntity target = this.trackedTarget(entity);
         boolean inRange = target != null && entity.distanceToSqr(target) <= RAISE_RANGE_SQR;
-        float raised = this.updateRaise(entity, inRange);
-
-        // The arms point towards the target along the world Y axis: up while the target is level with
-        // or above the spider, down while the spider is higher, e.g. hanging from a ceiling.
-        float up = target == null ? 1.0F : verticalSign(entity, target);
+        // A spider that is higher than its target keeps the vanilla pose.
+        boolean atOrBelowTarget = target != null && target.getY() >= entity.getY() - SAME_LEVEL_TOLERANCE;
+        float raised = this.updateRaise(entity, inRange && atOrBelowTarget);
 
         // Attacking swings the raised arms back down to their resting pose.
-        float angle = RAISE_ANGLE * raised * up * (1.0F - this.attackTime);
+        float angle = RAISE_ANGLE * raised * (1.0F - this.attackTime);
         this.rightArm.zRot += angle;
         this.leftArm.zRot -= angle;
     }
@@ -91,26 +85,6 @@ public class SwarmSpiderModel<T extends Spider> extends SpiderModel<T>
             return target;
         }
         return entity.level().getNearestPlayer(entity, RAISE_RANGE);
-    }
-
-    /**
-     * @return {@code 1} when the arms have to point up along the world Y axis, {@code -1} for down,
-     * converted into model space (the model is rendered upside down while crawling on a ceiling)
-     */
-    private static float verticalSign(Spider entity, LivingEntity target)
-    {
-        float world = target.getY() >= entity.getY() - SAME_LEVEL_TOLERANCE ? 1.0F : -1.0F;
-        return isUpsideDown(entity) ? -world : world;
-    }
-
-    private static boolean isUpsideDown(Spider entity)
-    {
-        if (!entity.isNoGravity())
-        {
-            return false;
-        }
-        AABB probe = entity.getBoundingBox().move(0.0D, CONTACT_OFFSET, 0.0D);
-        return entity.level().getBlockCollisions(entity, probe).iterator().hasNext();
     }
 
     private float updateRaise(T entity, boolean inRange)
