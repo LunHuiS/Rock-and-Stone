@@ -45,6 +45,12 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     /** Extra fold of the armoured arm while guarding, which makes it hang straight down. */
     private static final float GUARD_ARM_STRAIGHTEN = 2.07F;
 
+    /** Forward lean of the whole foreleg while guarding, so the knee clears the front of the head. */
+    private static final float GUARD_LEAN = 1.3F;
+
+    /** Forward tilt of the armoured leg itself, so its far end reaches down in front of the mouth. */
+    private static final float GUARD_ARM_TILT = 0.6F;
+
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
 
@@ -117,9 +123,9 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         // The guard's foreleg is bent: a shin leaves the body, the long armoured arm hangs from the
         // knee, so the two pieces form an inverted V. Both pieces are equally long.
         CubeListBuilder rightForeLeg = CubeListBuilder.create().texOffs(0, 16)
-                .addBox(-11.0F, -1.0F, -1.0F, 12.0F, 2.0F, 2.0F);
+                .addBox(-13.0F, -1.0F, -1.0F, 14.0F, 2.0F, 2.0F);
         CubeListBuilder leftForeLeg = CubeListBuilder.create().texOffs(0, 16).mirror()
-                .addBox(-1.0F, -1.0F, -1.0F, 12.0F, 2.0F, 2.0F);
+                .addBox(-1.0F, -1.0F, -1.0F, 14.0F, 2.0F, 2.0F);
 
         PartDefinition rightHind = root.addOrReplaceChild("right_hind_leg", rightLeg,
                 PartPose.offset(-4.0F, 15.0F, 2.0F));
@@ -150,25 +156,25 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         // whole foreleg reads as a bent limb from the front and the flesh inside follows the same
         // bend. Only the dark plate is breakable, the flesh underneath stays.
         PartDefinition rightArmor = rightFront.addOrReplaceChild("armor", CubeListBuilder.create(),
-                PartPose.offsetAndRotation(-11.0F, 0.0F, 0.0F, 0.0F, 0.0F, -FORELEG_ARM_ROLL));
+                PartPose.offsetAndRotation(-13.0F, 0.0F, 0.0F, 0.0F, 0.0F, -FORELEG_ARM_ROLL));
         rightArmor.addOrReplaceChild("flesh",
                 CubeListBuilder.create().texOffs(0, 16)
-                        .addBox(-11.5F, -1.2F, -1.2F, 11.5F, 2.4F, 2.4F),
+                        .addBox(-13.5F, -1.2F, -1.2F, 13.5F, 2.4F, 2.4F),
                 PartPose.ZERO);
         rightArmor.addOrReplaceChild("plate",
                 CubeListBuilder.create().texOffs(64, 72)
-                        .addBox(-12.0F, -2.25F, -2.25F, 12.0F, 4.5F, 4.5F),
+                        .addBox(-14.0F, -2.25F, -2.25F, 14.0F, 4.5F, 4.5F),
                 PartPose.ZERO);
 
         PartDefinition leftArmor = leftFront.addOrReplaceChild("armor", CubeListBuilder.create(),
-                PartPose.offsetAndRotation(11.0F, 0.0F, 0.0F, 0.0F, 0.0F, FORELEG_ARM_ROLL));
+                PartPose.offsetAndRotation(13.0F, 0.0F, 0.0F, 0.0F, 0.0F, FORELEG_ARM_ROLL));
         leftArmor.addOrReplaceChild("flesh",
                 CubeListBuilder.create().texOffs(0, 16).mirror()
-                        .addBox(-0.5F, -1.2F, -1.2F, 11.5F, 2.4F, 2.4F),
+                        .addBox(-0.5F, -1.2F, -1.2F, 13.5F, 2.4F, 2.4F),
                 PartPose.ZERO);
         leftArmor.addOrReplaceChild("plate",
                 CubeListBuilder.create().texOffs(64, 72).mirror()
-                        .addBox(-0.5F, -2.25F, -2.25F, 12.0F, 4.5F, 4.5F),
+                        .addBox(-0.5F, -2.25F, -2.25F, 14.0F, 4.5F, 4.5F),
                 PartPose.ZERO);
 
         // Thin plates over the remaining six legs, each one breaks on its own.
@@ -216,12 +222,20 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
             float yaw = GUARD_FORWARD_YAW * strike;
             float knee = (FORELEG_KNEE_ROLL + GUARD_KNEE_LIFT * guard) * strike;
             float straighten = GUARD_ARM_STRAIGHTEN * guard * strike;
+            float lean = GUARD_LEAN * guard * strike;
             this.rightFrontLeg.yRot = -yaw;
             this.leftFrontLeg.yRot = yaw;
             this.rightFrontLeg.zRot = knee;
             this.leftFrontLeg.zRot = -knee;
+            // Lean the upright V forward until the knee clears the front of the head, then swing the
+            // armoured leg down in front of the mouth. The counter roll keeps the plate from cutting
+            // into the head, leaving the gap the reference asks for.
+            this.rightFrontLeg.xRot += lean;
+            this.leftFrontLeg.xRot += lean;
             this.rightArmor.zRot = -FORELEG_ARM_ROLL - straighten;
             this.leftArmor.zRot = FORELEG_ARM_ROLL + straighten;
+            this.rightArmor.xRot = -lean + GUARD_ARM_TILT * guard * strike;
+            this.leftArmor.xRot = -lean + GUARD_ARM_TILT * guard * strike;
         }
 
         // The head tucks down behind the shields.
