@@ -30,8 +30,11 @@ import net.minecraft.world.phys.Vec3;
  */
 public class SpiderChargeGoal extends Goal
 {
-    /** Distance at which the mob lets go and the melee goal takes over. */
-    private static final double DROP_DISTANCE_SQR = 2.5D * 2.5D;
+    /**
+     * Distance at which the charge ends: inside of it the mob moves at normal speed and the vanilla
+     * melee goal takes over the attack.
+     */
+    private static final double DROP_DISTANCE_SQR = 8.0D * 8.0D;
 
     /** Speed of the adhesion that presses the mob onto the surface. */
     private static final double ADHESION_SPEED = 0.09D;

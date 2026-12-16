@@ -144,8 +144,8 @@
 | 项 | 规则 |
 |---|---|
 | 生效范围 | **仅原版** `minecraft:spider` + `minecraft:cave_spider`，永久全局生效 |
-| 冲锋 AI | 目标距离 > 16 格：不攻击，移速 = 玩家疾跑 × 1.25（≈7 格/秒） |
-| 攻击 AI | 距离 ≤ 16 格：原版 AI |
+| 冲锋 AI | 目标距离 **> 8 格**：贴方块表面爬行追击，移速 = `0.3 × 1.8 ≈ 10.8 格/秒` |
+| 攻击 AI | 距离 **≤ 8 格**：冲锋结束，恢复普通移速，由原版近战 AI 负责攻击 |
 | 注入方式 | `EntityJoinLevelEvent` 动态注入 ChargeGoal（不用 Mixin） |
 | 优先级 | ChargeGoal 设最高（priority 0），远距时压制原版近战 Goal |
 | 仇恨范围 | `Attributes.FOLLOW_RANGE` 提升至 128 格（原版个体同样生效），避免远距离丢失目标 |
