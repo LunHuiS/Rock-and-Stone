@@ -1,6 +1,7 @@
 package com.rockandstone.event;
 
 import com.rockandstone.entity.SpiderChargeGoal;
+import com.rockandstone.entity.SpiderFacing;
 import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
 import net.minecraft.tags.DamageTypeTags;
@@ -13,6 +14,7 @@ import net.minecraft.world.entity.monster.CaveSpider;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -91,6 +93,24 @@ public final class SpiderTraitHandler
         if (!(spider instanceof CaveSpider))
         {
             spider.goalSelector.removeAllGoals(goal -> goal instanceof LeapAtTargetGoal);
+        }
+    }
+
+    /**
+     * Body heading of every spider is owned by {@link SpiderFacing}: movement direction while moving,
+     * target direction while standing still. Doing it here instead of in a goal keeps the melee goal
+     * and the charge goal from fighting over the look flag.
+     */
+    @SubscribeEvent
+    public static void onLivingTick(LivingEvent.LivingTickEvent event)
+    {
+        if (event.getEntity().level().isClientSide())
+        {
+            return;
+        }
+        if (event.getEntity() instanceof Spider spider)
+        {
+            SpiderFacing.tick(spider);
         }
     }
 

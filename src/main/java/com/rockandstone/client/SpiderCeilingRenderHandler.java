@@ -189,9 +189,15 @@ public final class SpiderCeilingRenderHandler
 
         Vector3f cross = forward.cross(desired, new Vector3f());
         float sin = cross.dot(surface);
-        float cos = Mth.clamp(forward.dot(desired), -1.0F, 1.0F);
-        float angle = (float) Math.atan2(sin, cos);
+        float dot = forward.dot(desired);
+        if (dot < 0.0F)
+        {
+            // The sampled movement points against the body heading, which is a blocked or stale sample
+            // rather than a turn. Correcting it would spin the model around and show its back.
+            return belly;
+        }
 
+        float angle = (float) Math.atan2(sin, Mth.clamp(dot, -1.0F, 1.0F));
         Quaternionf spin = new Quaternionf().rotationAxis(angle, surface.x, surface.y, surface.z);
         return spin.mul(belly);
     }

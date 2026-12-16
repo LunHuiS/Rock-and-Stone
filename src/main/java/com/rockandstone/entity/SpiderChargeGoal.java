@@ -3,7 +3,6 @@ package com.rockandstone.entity;
 import java.util.EnumSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.util.Mth;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -398,12 +397,6 @@ public class SpiderChargeGoal extends Goal
         }
         this.mob.setDeltaMovement(motion);
 
-        if (direction.x != 0.0D || direction.z != 0.0D)
-        {
-            float yaw = (float) (Mth.atan2(direction.z, direction.x) * (180.0D / Math.PI)) - 90.0F;
-            this.mob.setYRot(yaw);
-            this.mob.yBodyRot = yaw;
-        }
         this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
     }
 
@@ -426,10 +419,6 @@ public class SpiderChargeGoal extends Goal
         this.mob.setXxa(0.0F);
         this.mob.setSpeed(0.0F);
         this.mob.setDeltaMovement(flat.x, 0.0D, flat.z);
-
-        float yaw = (float) (Mth.atan2(flat.z, flat.x) * (180.0D / Math.PI)) - 90.0F;
-        this.mob.setYRot(yaw);
-        this.mob.yBodyRot = yaw;
     }
 
     /**
@@ -464,10 +453,6 @@ public class SpiderChargeGoal extends Goal
         this.mob.setDeltaMovement(horizontal.x, LEAP_UPWARD_SPEED, horizontal.z);
         this.leapTicks = LEAP_TICKS;
         this.leapCooldown = LEAP_COOLDOWN_TICKS;
-
-        float yaw = (float) (Mth.atan2(horizontal.z, horizontal.x) * (180.0D / Math.PI)) - 90.0F;
-        this.mob.setYRot(yaw);
-        this.mob.yBodyRot = yaw;
         return true;
     }
 
@@ -693,13 +678,6 @@ public class SpiderChargeGoal extends Goal
             motion = new Vec3(motion.x * LAVA_SPEED_COMPENSATION, motion.y, motion.z * LAVA_SPEED_COMPENSATION);
         }
         this.mob.setDeltaMovement(motion);
-
-        if (direction.x != 0.0D || direction.z != 0.0D)
-        {
-            float yaw = (float) (Mth.atan2(direction.z, direction.x) * (180.0D / Math.PI)) - 90.0F;
-            this.mob.setYRot(yaw);
-            this.mob.yBodyRot = yaw;
-        }
         return true;
     }
 
