@@ -42,6 +42,9 @@ public final class GuardSpiderArmorHandler
         }
 
         DamageSource source = event.getSource();
+        // Any hit makes the guard raise its front legs, if the skill is ready.
+        spider.triggerFaceGuard();
+
         if (source.is(DamageTypeTags.IS_EXPLOSION))
         {
             boolean armored = false;
@@ -64,9 +67,21 @@ public final class GuardSpiderArmorHandler
         }
 
         GuardSpiderPart part = GuardSpiderHitbox.pick(spider, source);
+        if (part == null)
+        {
+            return;
+        }
+
+        // While the guard is up, a hit on the bare face is caught by the front leg of that side and
+        // follows the sleeve rules from there: halved, soaked up, only the excess reaches the body.
+        if (part == GuardSpiderPart.HEAD && spider.isGuarding())
+        {
+            part = GuardSpiderHitbox.guardingLeg(spider, source);
+        }
+
         // The head is the bare vanilla spider head: it carries no plating, so it takes the full hit
         // and never loses armour.
-        if (part == null || part.armor() == GuardSpiderPart.Armor.NONE || !spider.isArmorIntact(part))
+        if (part.armor() == GuardSpiderPart.Armor.NONE || !spider.isArmorIntact(part))
         {
             return;
         }

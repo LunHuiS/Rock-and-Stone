@@ -113,6 +113,15 @@ public class BladeSpider extends GuardSpider
     }
 
     /**
+     * The blade has no face guard: its front legs are weapons, so it never folds them up to block.
+     */
+    @Override
+    public boolean canGuardFace()
+    {
+        return false;
+    }
+
+    /**
      * Blades have no armour pool: a blade never tears, so a hit on it is simply halved forever and the
      * halved damage always reaches the body.
      */

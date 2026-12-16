@@ -3,6 +3,7 @@ package com.rockandstone.client;
 import com.rockandstone.RockAndStoneMod;
 import com.rockandstone.entity.GuardSpider;
 import com.rockandstone.entity.GuardSpiderPart;
+import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
 import java.util.EnumMap;
 import java.util.Map;
 import net.minecraft.client.model.geom.ModelLayerLocation;
@@ -13,6 +14,7 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 /**
  * Spider model with the guard plating on top.
@@ -28,11 +30,28 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     public static final ModelLayerLocation LAYER =
             new ModelLayerLocation(new ResourceLocation(RockAndStoneMod.MOD_ID, "guard_spider"), "main");
 
+    /** Yaw that swings the sideways front legs to the front, crossing them over the face. */
+    private static final float GUARD_CROSS_YAW = 2.45F;
+
+    /** Roll that lifts the crossed legs up in front of the face. */
+    private static final float GUARD_RAISE_ROLL = 1.05F;
+
+    /** How fast the guard pose is blended in and out per frame. */
+    private static final float GUARD_STEP = 0.25F;
+
+    /** Upper bound of tracked spiders, only there to keep the cache small. */
+    private static final int MAX_TRACKED = 512;
+
     private final ModelPart bodyShell;
     private final ModelPart abdomenShell;
     private final ModelPart rightFrontArmor;
     private final ModelPart leftFrontArmor;
+    private final ModelPart rightFrontLeg;
+    private final ModelPart leftFrontLeg;
     private final Map<GuardSpiderPart, ModelPart> legArmors = new EnumMap<>(GuardSpiderPart.class);
+
+    /** Blend amount (0 = arms down, 1 = guarding) per entity, so the pose changes smoothly. */
+    private final Int2FloatOpenHashMap guardAmounts = new Int2FloatOpenHashMap();
 
     public GuardSpiderModel(ModelPart root)
     {
@@ -41,6 +60,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         this.abdomenShell = root.getChild("body1").getChild("shell");
         this.rightFrontArmor = root.getChild("right_front_leg").getChild("armor");
         this.leftFrontArmor = root.getChild("left_front_leg").getChild("armor");
+        this.rightFrontLeg = root.getChild("right_front_leg");
+        this.leftFrontLeg = root.getChild("left_front_leg");
 
         this.legArmors.put(GuardSpiderPart.MIDDLE_FRONT_LEG_RIGHT,
                 root.getChild("right_middle_front_leg").getChild("armor"));
@@ -143,5 +164,34 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         {
             entry.getValue().visible = entity.isArmorIntact(entry.getKey());
         }
+
+        float guard = this.updateGuard(entity);
+        if (guard <= 0.0F)
+        {
+            return;
+        }
+
+        // Both front legs fold up and cross in front of the face. A strike lowers them a little so the
+        // attack animation still shows while the guard is up.
+        float lift = GUARD_RAISE_ROLL * (1.0F - this.attackTime * 0.5F) * guard;
+        float cross = GUARD_CROSS_YAW * guard;
+        this.rightFrontLeg.yRot = -cross;
+        this.rightFrontLeg.zRot = -lift;
+        this.leftFrontLeg.yRot = cross;
+        this.leftFrontLeg.zRot = lift;
+    }
+
+    private float updateGuard(T entity)
+    {
+        if (this.guardAmounts.size() > MAX_TRACKED)
+        {
+            this.guardAmounts.clear();
+        }
+
+        int id = entity.getId();
+        float current = this.guardAmounts.getOrDefault(id, 0.0F);
+        current = Mth.approach(current, entity.isGuarding() ? 1.0F : 0.0F, GUARD_STEP);
+        this.guardAmounts.put(id, current);
+        return current;
     }
 }

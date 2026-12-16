@@ -126,6 +126,47 @@ public final class GuardSpiderHitbox
     }
 
     /**
+     * Picks the front leg that shields the face against a hit. Model space keeps the vanilla naming,
+     * so -X is the spider's right side: a hit that comes from its right is caught by the right leg.
+     *
+     * @return the front leg on the side the hit came from
+     */
+    public static GuardSpiderPart guardingLeg(GuardSpider spider, DamageSource source)
+    {
+        Vec3 point = sourcePoint(spider, source);
+        if (point == null)
+        {
+            return spider.getRandom().nextBoolean()
+                    ? GuardSpiderPart.FRONT_LEG_LEFT
+                    : GuardSpiderPart.FRONT_LEG_RIGHT;
+        }
+
+        Matrix4f inverse = modelToWorld(spider).invert();
+        Vector3f local = inverse.transformPosition(
+                new Vector3f((float) point.x, (float) point.y, (float) point.z));
+        return local.x >= 0.0F ? GuardSpiderPart.FRONT_LEG_LEFT : GuardSpiderPart.FRONT_LEG_RIGHT;
+    }
+
+    /**
+     * @return a world point that describes where the hit came from, or {@code null} for sourceless damage
+     */
+    private static Vec3 sourcePoint(GuardSpider spider, DamageSource source)
+    {
+        Entity direct = source.getDirectEntity();
+        if (direct instanceof LivingEntity living && living != spider)
+        {
+            return living.getEyePosition();
+        }
+        if (direct != null && direct != spider)
+        {
+            return direct.position();
+        }
+
+        Entity attacker = source.getEntity();
+        return attacker == null ? null : attacker.getEyePosition();
+    }
+
+    /**
      * @return the centre of a part in world space, used for the shell debris
      */
     public static Vec3 center(GuardSpider spider, GuardSpiderPart part)

@@ -1,5 +1,6 @@
 package com.rockandstone.entity;
 
+import java.util.UUID;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -8,6 +9,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Monster;
@@ -28,6 +30,11 @@ import org.joml.Vector3f;
  * behind it takes nothing. Only damage beyond the remaining sleeve health reaches the body; once the
  * sleeve is used up it tears and loses its damage reduction.
  * <p>
+ * Taking any damage triggers the face guard: both front legs fold up in front of the face, the guard
+ * walks at half speed and stops charging, and every hit that lands on the bare face is taken by the
+ * front leg of the struck side instead. The skill lasts five seconds and can only trigger again after
+ * five seconds.
+ * <p>
  * The armour state is a bit mask in the synced entity data, the model hides exactly the plates that
  * were broken. Shells never grow back.
  */
@@ -39,11 +46,26 @@ public class GuardSpider extends Spider
     /** Armour health of a front leg sleeve, counted in damage taken after the cut. */
     private static final float FRONT_LEG_ARMOR_HEALTH = 8.0F;
 
+    /** Ticks the face guard stays up before it ends. */
+    private static final int GUARD_DURATION_TICKS = 100;
+
+    /** Ticks before the face guard can be triggered again, counted from its activation. */
+    private static final int GUARD_COOLDOWN_TICKS = 100;
+
+    /** Halves the movement speed while the front legs shield the face. */
+    private static final UUID GUARD_SPEED_MODIFIER_ID = UUID.fromString("8b1d4f6e-3a2c-4f7b-9d61-2c5e8a0b4d17");
+
+    private static final AttributeModifier GUARD_SPEED_MODIFIER = new AttributeModifier(
+            GUARD_SPEED_MODIFIER_ID, "Face guard", -0.5D, AttributeModifier.Operation.MULTIPLY_TOTAL);
+
     /** Armour the guard starts with, so a reloaded spider can rebuild its current value. */
     private static final double BASE_ARMOR = 2.5D;
 
     private static final EntityDataAccessor<Integer> DATA_ARMOR_MASK =
             SynchedEntityData.defineId(GuardSpider.class, EntityDataSerializers.INT);
+
+    private static final EntityDataAccessor<Boolean> DATA_GUARDING =
+            SynchedEntityData.defineId(GuardSpider.class, EntityDataSerializers.BOOLEAN);
 
     private static final String ARMOR_MASK_TAG = "GuardArmorMask";
     private static final String RIGHT_FRONT_LEG_DAMAGE_TAG = "GuardRightFrontLegDamage";
@@ -55,6 +77,12 @@ public class GuardSpider extends Spider
 
     /** Damage each front leg has soaked up, index 0 is the right leg. */
     private final float[] frontLegDamage = new float[2];
+
+    /** Ticks the face guard is still raised, zero when it is down. */
+    private int guardTicks;
+
+    /** Ticks until the face guard may be raised again. */
+    private int guardCooldown;
 
     public GuardSpider(EntityType<? extends GuardSpider> type, Level level)
     {
@@ -87,6 +115,75 @@ public class GuardSpider extends Spider
     {
         super.defineSynchedData();
         this.entityData.define(DATA_ARMOR_MASK, 0);
+        this.entityData.define(DATA_GUARDING, false);
+    }
+
+    @Override
+    public void tick()
+    {
+        super.tick();
+        if (this.level().isClientSide())
+        {
+            return;
+        }
+
+        if (this.guardCooldown > 0)
+        {
+            this.guardCooldown--;
+        }
+        if (this.guardTicks > 0 && --this.guardTicks <= 0)
+        {
+            this.stopFaceGuard();
+        }
+    }
+
+    /**
+     * @return {@code true} while the front legs are folded up in front of the face
+     */
+    public boolean isGuarding()
+    {
+        return this.entityData.get(DATA_GUARDING);
+    }
+
+    /**
+     * Raises the face guard after taking a hit. The skill is ignored while it is already up or still
+     * on cooldown.
+     */
+    public void triggerFaceGuard()
+    {
+        if (this.level().isClientSide() || this.guardTicks > 0 || this.guardCooldown > 0
+                || !this.canGuardFace())
+        {
+            return;
+        }
+
+        this.guardTicks = GUARD_DURATION_TICKS;
+        this.guardCooldown = GUARD_COOLDOWN_TICKS;
+        this.entityData.set(DATA_GUARDING, true);
+
+        AttributeInstance speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null && speed.getModifier(GUARD_SPEED_MODIFIER_ID) == null)
+        {
+            speed.addTransientModifier(GUARD_SPEED_MODIFIER);
+        }
+    }
+
+    /**
+     * @return whether this spider has the face guard skill, the blade keeps its blades free instead
+     */
+    public boolean canGuardFace()
+    {
+        return true;
+    }
+
+    private void stopFaceGuard()
+    {
+        this.entityData.set(DATA_GUARDING, false);
+        AttributeInstance speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null)
+        {
+            speed.removeModifier(GUARD_SPEED_MODIFIER_ID);
+        }
     }
 
     @Override

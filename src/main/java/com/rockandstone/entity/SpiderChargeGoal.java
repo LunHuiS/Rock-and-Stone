@@ -211,6 +211,7 @@ public class SpiderChargeGoal extends Goal
     private int chargeTicks;
     private int attackCooldown;
     private double currentSpeedModifier;
+    private boolean guarding;
     private int unstickTicks;
     private Vec3 unstickDirection = Vec3.ZERO;
 
@@ -403,10 +404,12 @@ public class SpiderChargeGoal extends Goal
         }
 
         // Same movement at every distance: the charge speed drops to the normal one as soon as the
-        // target is close enough, and this goal does the attack itself.
-        this.currentSpeedModifier = distanceSqr > ATTACK_DISTANCE_SQR
-                ? this.speedModifier
-                : MELEE_SPEED_MODIFIER;
+        // target is close enough, and this goal does the attack itself. A guard with its face shield
+        // up never charges, it keeps the melee speed and still strikes once the target is in reach.
+        this.guarding = this.mob instanceof GuardSpider guard && guard.isGuarding();
+        this.currentSpeedModifier = this.guarding || distanceSqr <= ATTACK_DISTANCE_SQR
+                ? MELEE_SPEED_MODIFIER
+                : this.speedModifier;
         this.tryAttack(target, distanceSqr);
 
         Direction surface = this.findSurface(toTarget);
@@ -477,8 +480,8 @@ public class SpiderChargeGoal extends Goal
             {
                 Vec3 along = this.unstickDirection.subtract(normal.scale(this.unstickDirection.dot(normal)));
                 direction = along.lengthSqr() > 1.0E-6D ? along.normalize() : shortest;
-                // Getting out of the spot is a charge, not a normal walk.
-                this.currentSpeedModifier = this.speedModifier;
+                // Getting out of the spot is a charge, not a normal walk, unless the guard is up.
+                this.currentSpeedModifier = this.guarding ? MELEE_SPEED_MODIFIER : this.speedModifier;
                 // It moves away from the target on purpose, so it must not count as a stall.
                 this.stallTicks = 0;
             }
