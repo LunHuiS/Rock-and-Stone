@@ -97,8 +97,11 @@ public class SpiderChargeGoal extends Goal
     /** Ticks without getting closer before the mob tries to walk out of a tight spot (ten seconds). */
     private static final int UNSTICK_TICKS = 200;
 
-    /** Ticks the detour direction is followed before the chase is resumed. */
+    /** Ticks the charge out of a tight spot lasts before the chase is planned again. */
     private static final int UNSTICK_DURATION_TICKS = 40;
+
+    /** The charge out of a tight spot only happens further away than this, {@code 32} blocks. */
+    private static final double UNSTICK_MIN_DISTANCE_SQR = 32.0D * 32.0D;
 
     /** How far above the mob a ceiling is searched for the ceiling route. */
     private static final int CEILING_SEARCH_HEIGHT = 6;
@@ -446,20 +449,32 @@ public class SpiderChargeGoal extends Goal
 
         // The straight way to the target along the surface, used both for chasing and for a charge.
         Vec3 shortest = tangent.normalize();
-        if (this.chargeTicks == 0 && this.unstickTicks == 0 && this.stallTicks > UNSTICK_TICKS)
+        if (this.chargeTicks == 0 && this.unstickTicks == 0 && this.stallTicks > UNSTICK_TICKS
+                && distanceSqr > UNSTICK_MIN_DISTANCE_SQR)
         {
-            // No progress for ten seconds: walk out of the spot along another axis first.
+            // No progress for ten seconds: charge out of the spot along another axis first.
             this.startUnstick(shortest, normal);
         }
 
         Vec3 direction = shortest;
         if (this.chargeTicks == 0 && this.unstickTicks > 0)
         {
-            this.unstickTicks--;
-            Vec3 along = this.unstickDirection.subtract(normal.scale(this.unstickDirection.dot(normal)));
-            direction = along.lengthSqr() > 1.0E-6D ? along.normalize() : shortest;
-            // The detour moves away from the target on purpose, so it must not count as a stall.
-            this.stallTicks = 0;
+            if (--this.unstickTicks <= 0)
+            {
+                // The charge out is over: drop the old data and plan the way to the target again.
+                this.lastDistanceSqr = Double.MAX_VALUE;
+                this.stallTicks = 0;
+                this.ceilingBias = 0;
+            }
+            else
+            {
+                Vec3 along = this.unstickDirection.subtract(normal.scale(this.unstickDirection.dot(normal)));
+                direction = along.lengthSqr() > 1.0E-6D ? along.normalize() : shortest;
+                // Getting out of the spot is a charge, not a normal walk.
+                this.currentSpeedModifier = this.speedModifier;
+                // It moves away from the target on purpose, so it must not count as a stall.
+                this.stallTicks = 0;
+            }
         }
         else if (this.chargeTicks == 0)
         {
