@@ -42,8 +42,11 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     /** Additional forward swing while guarding, which carries the knee clear of the head. */
     private static final float GUARD_EXTRA_YAW = 0.34F;
 
-    /** Roll that tilts the armoured legs inward, so the two of them form a V in front of the face. */
-    private static final float GUARD_ARM_STRAIGHTEN = 1.45F;
+    /** Roll that turns the armoured arm from the resting V down to vertical while guarding. */
+    private static final float GUARD_ARM_STRAIGHTEN = 1.25F;
+
+    /** Yaw of the armoured legs that pulls their far ends towards the middle of the head. */
+    private static final float GUARD_ARM_TILT = 0.22F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
@@ -225,6 +228,11 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
             this.leftFrontLeg.zRot = -knee;
             this.rightArmor.zRot = -FORELEG_ARM_ROLL - straighten;
             this.leftArmor.zRot = FORELEG_ARM_ROLL + straighten;
+            // The roll above is a pitch once the leg is yawed to the front, it only moves the plate up
+            // and down. The side to side tilt towards the middle of the head is the yaw of the plate.
+            float tilt = GUARD_ARM_TILT * guard * strike;
+            this.rightArmor.yRot = -tilt;
+            this.leftArmor.yRot = tilt;
         }
 
         // The head tucks down behind the shields.
