@@ -129,12 +129,13 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
                 CubeListBuilder.create().texOffs(0, 44).addBox(-6.0F, -5.0F, -7.0F, 12.0F, 10.0F, 14.0F),
                 PartPose.ZERO);
 
-        // Heavy shield sleeves over the two front legs. The plate is broad across the leg and thin
-        // front to back, so once the legs stand up they read as two shields covering the face. A
-        // tapered tip extends past the foot, like the pointed forearm plates of the reference guard.
+        // Heavy shield sleeves over the two front legs. The plate fully encloses the flesh of the leg:
+        // it is broad across the leg, thick enough to hide the leg bar inside and long enough to cover
+        // the shoulder end. A tapered tip extends past the foot, like the pointed forearm plate of the
+        // reference guard.
         PartDefinition rightArmor = rightFront.addOrReplaceChild("armor",
                 CubeListBuilder.create().texOffs(0, 72)
-                        .addBox(-15.0F, -3.5F, -1.1F, 15.0F, 7.0F, 2.2F),
+                        .addBox(-15.2F, -3.5F, -1.6F, 16.2F, 7.0F, 3.2F),
                 PartPose.ZERO);
         rightArmor.addOrReplaceChild("tip",
                 CubeListBuilder.create().texOffs(40, 72)
@@ -143,7 +144,7 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
 
         PartDefinition leftArmor = leftFront.addOrReplaceChild("armor",
                 CubeListBuilder.create().texOffs(0, 72).mirror()
-                        .addBox(-1.0F, -3.5F, -1.1F, 15.0F, 7.0F, 2.2F),
+                        .addBox(-1.0F, -3.5F, -1.6F, 16.2F, 7.0F, 3.2F),
                 PartPose.ZERO);
         leftArmor.addOrReplaceChild("tip",
                 CubeListBuilder.create().texOffs(40, 72).mirror()
