@@ -64,7 +64,9 @@ public final class GuardSpiderArmorHandler
         }
 
         GuardSpiderPart part = GuardSpiderHitbox.pick(spider, source);
-        if (part == null || !spider.isArmorIntact(part))
+        // The head is the bare vanilla spider head: it carries no plating, so it takes the full hit
+        // and never loses armour.
+        if (part == null || part.armor() == GuardSpiderPart.Armor.NONE || !spider.isArmorIntact(part))
         {
             return;
         }
