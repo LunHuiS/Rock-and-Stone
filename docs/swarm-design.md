@@ -84,7 +84,7 @@
 |---|---|
 | 生成方式 | 不是一口气出完，分片（patch）分散生成 |
 | 片数 | `min(随机 2~4, floor(W_final / 4))`（单人最多 3 片；huge 只让**单片数量**变多，分片数不变） |
-| 每片范围 | 4×4 格（作为散布中心，允许偏移） |
+| 每片范围 | 以片中心 ±3 格散布（`patchSpreadBlocks = 6`，即 7×7 列内取点） |
 | 每片最低权重 | 4 |
 | 片间最小间距 | ≥ 16 格 |
 | 视野要求 | 至少 1 片在玩家视野外；找不到则降级为任意合法点 |
@@ -214,7 +214,7 @@ caveSpiderWeight = 0.5
 guardSpiderWeight = 1.5
 patchesMin = 2
 patchesMax = 4
-patchSpreadBlocks = 4
+patchSpreadBlocks = 6
 patchMinDistance = 16
 minWeightPerPatch = 4.0
 spawnWindowSeconds = 10

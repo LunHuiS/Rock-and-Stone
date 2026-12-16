@@ -132,7 +132,7 @@ public final class RockAndStoneConfig
                 .defineInRange("patchesMax", 4, 1, 16);
         PATCH_SPREAD_BLOCKS = builder
                 .comment("Edge length of the square area used to scatter one patch.")
-                .defineInRange("patchSpreadBlocks", 4, 1, 32);
+                .defineInRange("patchSpreadBlocks", 6, 1, 32);
         PATCH_MIN_DISTANCE = builder
                 .comment("Minimum distance between two patches.")
                 .defineInRange("patchMinDistance", 16, 0, 256);
