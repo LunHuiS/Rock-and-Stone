@@ -2,6 +2,7 @@ package com.rockandstone.entity;
 
 import java.util.UUID;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -336,6 +337,27 @@ public class GuardSpider extends Spider
     protected double baseArmor()
     {
         return BASE_ARMOR;
+    }
+
+    /**
+     * Throws a short burst of chitin and sparks where an armoured front leg took a hit. While the
+     * shield is up the burst sits on the arm in front of the head, so a hit on the face reads as a hit
+     * on the arm that caught it.
+     */
+    public void spawnFrontLegHitEffect(GuardSpiderPart part)
+    {
+        if (!(this.level() instanceof ServerLevel level))
+        {
+            return;
+        }
+
+        Vec3 center = this.isGuarding()
+                ? GuardSpiderHitbox.guardingArmCenter(this, part)
+                : GuardSpiderHitbox.center(this, part);
+        level.sendParticles(new DustParticleOptions(SHELL_PARTICLE_COLOR, SHELL_PARTICLE_SCALE),
+                center.x, center.y, center.z, 8, 0.16D, 0.16D, 0.16D, 0.02D);
+        level.sendParticles(ParticleTypes.CRIT,
+                center.x, center.y, center.z, 4, 0.12D, 0.12D, 0.12D, 0.0D);
     }
 
     private void spawnShellDebris(GuardSpiderPart part)

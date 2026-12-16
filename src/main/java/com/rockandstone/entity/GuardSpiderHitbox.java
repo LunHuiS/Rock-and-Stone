@@ -178,6 +178,17 @@ public final class GuardSpiderHitbox
     }
 
     /**
+     * @return mid point of the armoured arm of a front leg, which is held in front of the head while
+     *         the face guard is up, used for the hit sparks
+     */
+    public static Vec3 guardingArmCenter(GuardSpider spider, GuardSpiderPart part)
+    {
+        float x = part == GuardSpiderPart.FRONT_LEG_LEFT ? 3.5F : -3.5F;
+        Vector3f point = modelToWorld(spider).transformPosition(new Vector3f(x, 14.0F, -13.0F));
+        return new Vec3(point.x, point.y, point.z);
+    }
+
+    /**
      * Builds the full model to world transform, in the same order the living entity renderer applies
      * it: yaw, then the tilt around the centre of the hitbox, then the flip and the lift.
      */
