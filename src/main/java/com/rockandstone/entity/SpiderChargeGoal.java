@@ -1,6 +1,8 @@
 package com.rockandstone.entity;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
@@ -85,8 +87,26 @@ public class SpiderChargeGoal extends Goal
     /** Ticks the ceiling bias stays active after the route was chosen. */
     private static final int CEILING_BIAS_TICKS = 120;
 
-    /** Distance the mob keeps from fire and lava by scanning the path ahead. */
-    private static final double HAZARD_LOOKAHEAD = 4.0D;
+    /** Radius of the cached fire and lava scan around the mob, fire and lava repel it. */
+    private static final int FEAR_RADIUS = 4;
+
+    /** Height of the cached hazard scan, one block above and below the mob. */
+    private static final int FEAR_HEIGHT = 1;
+
+    /** Ticks between two hazard scans. Lava does not move, half a second is plenty. */
+    private static final int FEAR_REFRESH_TICKS = 10;
+
+    /** Squared distance up to which a hazard pushes the mob away. */
+    private static final double FEAR_RANGE_SQR = (double) FEAR_RADIUS * FEAR_RADIUS;
+
+    /** Weight of the repulsion against the direction toward the target. */
+    private static final double FEAR_WEIGHT = 1.5D;
+
+    /** Below this dot product a detour leads away from the target, so the hazard is unavoidable. */
+    private static final double FEAR_MIN_FORWARD = 0.2D;
+
+    /** Ticks a charge through fire or lava lasts before it is judged again. */
+    private static final int CHARGE_TICKS = 20;
 
     /** Step size of the path scan. */
     private static final double PATH_STEP = 0.5D;
@@ -124,11 +144,6 @@ public class SpiderChargeGoal extends Goal
     /** Weight of the upward direction of the surface, so climbing is preferred at a ratio of 2:1. */
     private static final double UP_BIAS_WEIGHT = 1.0D;
 
-    /** Angles that are tried when the intended direction leads into fire or lava. */
-    private static final double[] AVOID_ANGLES = {
-            30.0D, -30.0D, 45.0D, -45.0D, 60.0D, -60.0D, 90.0D, -90.0D, 120.0D, -120.0D, 150.0D, -150.0D
-    };
-
     /** Water physics multiplies the movement by 0.8 per tick, so the speed is scaled up inversely. */
     private static final double WATER_SPEED_COMPENSATION = 1.25D;
 
@@ -155,6 +170,9 @@ public class SpiderChargeGoal extends Goal
     private final boolean leaps;
     private int leapTicks;
     private int leapCooldown;
+    private final List<BlockPos> hazards = new ArrayList<>();
+    private int fearRefresh;
+    private int chargeTicks;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -233,6 +251,9 @@ public class SpiderChargeGoal extends Goal
         this.waterSearched = false;
         this.leapTicks = 0;
         this.leapCooldown = 0;
+        this.chargeTicks = 0;
+        this.hazards.clear();
+        this.fearRefresh = FEAR_REFRESH_TICKS;
         this.mob.getNavigation().stop();
     }
 
@@ -264,7 +285,7 @@ public class SpiderChargeGoal extends Goal
         {
             this.escapeTicks--;
         }
-        if (this.needsEscape())
+        if (this.chargeTicks == 0 && this.needsEscape())
         {
             if (this.escape())
             {
@@ -289,6 +310,20 @@ public class SpiderChargeGoal extends Goal
             // Airborne after a leap: the ballistic hop owns the movement until the unit lands.
             this.leapTicks--;
             return;
+        }
+
+        if (this.chargeTicks > 0)
+        {
+            // A charge is judged once per second: a mob that is still inside fire or lava keeps going.
+            if (--this.chargeTicks == 0 && this.standingInHazard())
+            {
+                this.chargeTicks = CHARGE_TICKS;
+            }
+        }
+        else if (this.escapeTicks == 0 && this.standingInHazard())
+        {
+            // Already in the fire: nothing left to evade, charge straight at the target instead.
+            this.chargeTicks = CHARGE_TICKS;
         }
 
         if (this.ceilingBias > 0)
@@ -360,15 +395,26 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
-        Vec3 direction = tangent.normalize();
-        if (surface.getAxis().isHorizontal() && this.shouldClimbCeiling(toTarget, normal))
+        // The straight way to the target along the surface, used both for chasing and for a charge.
+        Vec3 shortest = tangent.normalize();
+        Vec3 direction = shortest;
+        if (this.chargeTicks == 0)
         {
-            // The wall blocks the way: climb up and take the ceiling route over the obstacle.
-            direction = new Vec3(0.0D, 1.0D, 0.0D);
-            this.ceilingBias = CEILING_BIAS_TICKS;
+            if (surface.getAxis().isHorizontal() && this.shouldClimbCeiling(toTarget, normal))
+            {
+                // The wall blocks the way: climb up and take the ceiling route over the obstacle.
+                direction = new Vec3(0.0D, 1.0D, 0.0D);
+                this.ceilingBias = CEILING_BIAS_TICKS;
+            }
+            direction = this.steerAroundHazards(this.applyUpwardBias(direction, normal), normal);
+            if (direction == null)
+            {
+                // Fire or lava blocks every detour: charge straight at the target and hand over to the
+                // attack AI as soon as it is within reach.
+                this.chargeTicks = CHARGE_TICKS;
+                direction = shortest;
+            }
         }
-        direction = this.applyUpwardBias(direction, normal);
-        direction = this.avoidHazards(direction, normal);
         if (direction.lengthSqr() < 1.0E-6D)
         {
             this.mob.setZza(0.0F);
@@ -888,50 +934,81 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
-     * Detours around fire and lava. The path is scanned up to {@value #HAZARD_LOOKAHEAD} blocks ahead,
-     * so the mob starts sidestepping while the hazard is still four blocks away instead of on the edge.
+     * Fire and lava act as a repelling field: every hazard close to the mob pushes the direction away
+     * from it, so the mob keeps a distance of a few blocks instead of walking along the edge. The
+     * hazard list is cached and refreshed every {@value #FEAR_REFRESH_TICKS} ticks, which costs a few
+     * block lookups per tick instead of a path scan.
      *
-     * @return the first direction whose path is free of fire and lava
+     * @return the detour direction, or {@code null} when the hazard cannot be avoided
      */
-    private Vec3 avoidHazards(Vec3 direction, Vec3 normal)
+    private Vec3 steerAroundHazards(Vec3 direction, Vec3 normal)
     {
-        if (!this.pathHasHazard(direction, normal))
+        this.refreshHazards();
+        if (this.hazards.isEmpty())
         {
             return direction;
         }
-        for (double degrees : AVOID_ANGLES)
+
+        Vec3 push = this.fearPush(normal);
+        if (push.lengthSqr() < 1.0E-4D)
         {
-            Vec3 candidate = rotateAround(direction, normal, Math.toRadians(degrees));
-            if (!this.pathHasHazard(candidate, normal))
+            return direction;
+        }
+
+        Vec3 detour = direction.add(push.normalize().scale(FEAR_WEIGHT)).normalize();
+        return detour.dot(direction) < FEAR_MIN_FORWARD ? null : detour;
+    }
+
+    /** Rebuilds the cached hazard list, at most once every {@value #FEAR_REFRESH_TICKS} ticks. */
+    private void refreshHazards()
+    {
+        if (++this.fearRefresh < FEAR_REFRESH_TICKS)
+        {
+            return;
+        }
+        this.fearRefresh = 0;
+        this.hazards.clear();
+
+        BlockPos center = this.mob.blockPosition();
+        for (int dx = -FEAR_RADIUS; dx <= FEAR_RADIUS; dx++)
+        {
+            for (int dz = -FEAR_RADIUS; dz <= FEAR_RADIUS; dz++)
             {
-                return candidate;
+                if (dx * dx + dz * dz > FEAR_RANGE_SQR)
+                {
+                    continue;
+                }
+                for (int dy = -FEAR_HEIGHT; dy <= FEAR_HEIGHT; dy++)
+                {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (this.isHazard(pos))
+                    {
+                        this.hazards.add(pos);
+                    }
+                }
             }
         }
-        // Nowhere better to go: keep the intended direction instead of stopping.
-        return direction;
     }
 
     /**
-     * Walks the given direction in small steps and checks the blocks the mob would pass through,
-     * including its half width to both sides so it does not clip the edge of a lava pool.
-     *
-     * @return {@code true} if fire or lava is on the path
+     * @return the direction along the current surface that points away from every nearby hazard, or a
+     * zero vector when no hazard is close enough to matter
      */
-    private boolean pathHasHazard(Vec3 direction, Vec3 normal)
+    private Vec3 fearPush(Vec3 normal)
     {
-        Vec3 start = this.mob.position();
-        Vec3 side = normal.cross(direction);
-        side = side.lengthSqr() < 1.0E-4D ? Vec3.ZERO : side.normalize().scale(SIDE_PROBE);
-
-        for (double step = PATH_STEP; step <= HAZARD_LOOKAHEAD; step += PATH_STEP)
+        Vec3 center = this.mob.position().add(0.0D, this.mob.getBbHeight() * 0.5D, 0.0D);
+        Vec3 push = Vec3.ZERO;
+        for (BlockPos hazard : this.hazards)
         {
-            Vec3 center = start.add(direction.scale(step));
-            if (this.isHazardAt(center) || this.isHazardAt(center.add(side)) || this.isHazardAt(center.subtract(side)))
+            Vec3 away = center.subtract(Vec3.atCenterOf(hazard));
+            double distanceSqr = away.lengthSqr();
+            if (distanceSqr > FEAR_RANGE_SQR || distanceSqr < 1.0E-4D)
             {
-                return true;
+                continue;
             }
+            push = push.add(away.scale(1.0D / distanceSqr));
         }
-        return false;
+        return push.subtract(normal.scale(push.dot(normal)));
     }
 
     private boolean isHazardAt(Vec3 position)
