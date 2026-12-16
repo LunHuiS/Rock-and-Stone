@@ -52,7 +52,8 @@ com.rockandstone
 │   ├─ SpiderTraitHandler     原版蜘蛛通用强化注入
 │   ├─ SpiderCollisionHandler 蜘蛛之间不互相推挤（同队 NEVER）
 │   ├─ NaturalSpawnHandler    虫潮期间禁止自然刷怪
-│   └─ GuardSpiderArmorHandler 护卫蜘蛛护甲结算
+│   ├─ GuardSpiderArmorHandler 护卫蜘蛛护甲结算
+│   └─ EliteSpiderTrait       随机生成的蜘蛛 25% 成为精英（永久药水效果）
 ├─ swarm/
 │   ├─ SwarmManager           触发/计时/锚点/波次状态机
 │   ├─ SwarmSpawner           分片生成、落点校验、粒子预警
@@ -81,6 +82,7 @@ com.rockandstone
 | 互推 | 所有蜘蛛加入计分板队伍 `rockandstone_spiders`，碰撞规则 `NEVER` | `SpiderCollisionHandler` |
 | 渲染 | 模型贴到所踩方块面（连续 3 tick 稳定才倾斜；脚下有方块不倾斜） | `SpiderCeilingRenderHandler` |
 | 抬前腿 | 4 格内有敌对目标且目标不在上方时抬起前腿，攻击时下压；创造/旁观玩家不触发 | `SwarmSpiderModel` |
+| 精英蜘蛛 | **随机生成**的蜘蛛（原版/洞穴/护卫）有 **25%** 成为精英，永久携带 1 个药水效果：迅捷 I~III、抗性 I~III、隐身、力量 I~III，共 10 个条目**等权重**；效果无粒子不可见（隐形精英真的看不见） | `event/EliteSpiderTrait` |
 
 ---
 
@@ -243,7 +245,8 @@ src/main/resources
 | 部位盒范围 / 命中容差 | `entity/GuardSpiderPart.java` / `GuardSpiderHitbox.PICK_INFLATE` |
 | 甲片几何、UV、贴图 | `client/GuardSpiderModel.createBodyLayer()` + 两张 png |
 | 护卫蜘蛛进虫潮的权重 / 类型概率 | `swarm/SwarmSpawner.startWave()` 的类型列表 + `[spawn] guardSpiderWeight` |
-| 刷新距离分布 | `swarm/SwarmSpawner.java` 的 `SPAWN_DISTANCE_PEAK` / `SPAWN_DISTANCE_SPREAD` |
+| 精英概率 / 精英效果池 | `event/EliteSpiderTrait.java` 的 `ELITE_CHANCE` 与 `EFFECTS` |
+| 播种距离分布 | `swarm/SwarmSpawner.java` 的 `SPAWN_DISTANCE_PEAK` / `SPAWN_DISTANCE_SPREAD` |
 | 播报台词 | `lang/*.json` |
 
 ---

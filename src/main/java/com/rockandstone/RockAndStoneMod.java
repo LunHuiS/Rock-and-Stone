@@ -3,6 +3,7 @@ package com.rockandstone;
 import com.mojang.logging.LogUtils;
 import com.rockandstone.command.DeepRockCommand;
 import com.rockandstone.config.RockAndStoneConfig;
+import com.rockandstone.event.EliteSpiderTrait;
 import com.rockandstone.event.GuardSpiderArmorHandler;
 import com.rockandstone.event.NaturalSpawnHandler;
 import com.rockandstone.event.SpiderCollisionHandler;
@@ -46,6 +47,7 @@ public class RockAndStoneMod
         MinecraftForge.EVENT_BUS.register(SpiderCollisionHandler.class);
         MinecraftForge.EVENT_BUS.register(NaturalSpawnHandler.class);
         MinecraftForge.EVENT_BUS.register(GuardSpiderArmorHandler.class);
+        MinecraftForge.EVENT_BUS.register(EliteSpiderTrait.class);
         MinecraftForge.EVENT_BUS.register(SwarmManager.class);
         MinecraftForge.EVENT_BUS.register(DeepRockCommand.class);
 

@@ -1,6 +1,7 @@
 package com.rockandstone.swarm;
 
 import com.rockandstone.config.RockAndStoneConfig;
+import com.rockandstone.event.EliteSpiderTrait;
 import com.rockandstone.registry.ModEntities;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -237,6 +238,7 @@ public final class SwarmSpawner
         spider.moveTo(spawn.position.x, spawn.position.y, spawn.position.z,
                 level.getRandom().nextFloat() * 360.0F, 0.0F);
         spider.addTag(SwarmManager.SWARM_TAG);
+        EliteSpiderTrait.tryMakeElite(spider, level.getRandom());
         level.addFreshEntity(spider);
     }
 
