@@ -31,13 +31,13 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
             new ModelLayerLocation(new ResourceLocation(RockAndStoneMod.MOD_ID, "guard_spider"), "main");
 
     /** Forward tilt of the raised front legs. */
-    private static final float GUARD_FORWARD_YAW = 0.55F;
+    private static final float GUARD_FORWARD_YAW = 1.0F;
 
-    /** Roll that lifts the upper front leg. */
-    private static final float GUARD_LIFT_ROLL = 0.9F;
+    /** Roll that lifts the upper front leg to the horizontal bar of the guard silhouette. */
+    private static final float GUARD_LIFT_ROLL = 0.22F;
 
-    /** Extra roll of the big forearm plate, so the leg folds into the W shaped guard silhouette. */
-    private static final float GUARD_ELBOW_ROLL = 0.8F;
+    /** Roll that folds the big forearm plate down at the elbow, the falling slash of the silhouette. */
+    private static final float GUARD_FOREARM_ROLL = 2.15F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
@@ -50,6 +50,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     private final ModelPart head;
     private final ModelPart rightFrontArmor;
     private final ModelPart leftFrontArmor;
+    private final ModelPart rightForearm;
+    private final ModelPart leftForearm;
     private final ModelPart rightFrontLeg;
     private final ModelPart leftFrontLeg;
     private final Map<GuardSpiderPart, ModelPart> legArmors = new EnumMap<>(GuardSpiderPart.class);
@@ -65,6 +67,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         this.head = root.getChild("head");
         this.rightFrontArmor = root.getChild("right_front_leg").getChild("armor");
         this.leftFrontArmor = root.getChild("left_front_leg").getChild("armor");
+        this.rightForearm = this.rightFrontArmor.getChild("forearm");
+        this.leftForearm = this.leftFrontArmor.getChild("forearm");
         this.rightFrontLeg = root.getChild("right_front_leg");
         this.leftFrontLeg = root.getChild("left_front_leg");
 
@@ -129,27 +133,38 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
                 CubeListBuilder.create().texOffs(0, 44).addBox(-6.0F, -5.0F, -7.0F, 12.0F, 10.0F, 14.0F),
                 PartPose.ZERO);
 
-        // Heavy shield sleeves over the two front legs. The plate fully encloses the flesh of the leg:
-        // it is broad across the leg, thick enough to hide the leg bar inside and long enough to cover
-        // the shoulder end. A tapered tip extends past the foot, like the pointed forearm plate of the
-        // reference guard.
+        // Heavy segmented sleeves over the two front legs: a casing that follows the upper leg and a
+        // broad forearm plate hinged at the elbow, which folds down into the guard silhouette. Both
+        // parts fully enclose the flesh of the leg, nothing of the leg bar stays visible.
         PartDefinition rightArmor = rightFront.addOrReplaceChild("armor",
+                CubeListBuilder.create(), PartPose.ZERO);
+        rightArmor.addOrReplaceChild("upper",
                 CubeListBuilder.create().texOffs(0, 72)
-                        .addBox(-15.2F, -3.5F, -1.6F, 16.2F, 7.0F, 3.2F),
+                        .addBox(-7.5F, -2.0F, -2.0F, 9.0F, 4.0F, 4.0F),
                 PartPose.ZERO);
-        rightArmor.addOrReplaceChild("tip",
-                CubeListBuilder.create().texOffs(40, 72)
-                        .addBox(-19.0F, -2.5F, -1.0F, 4.0F, 5.0F, 2.0F),
-                PartPose.ZERO);
+        PartDefinition rightForearm = rightArmor.addOrReplaceChild("forearm",
+                CubeListBuilder.create().texOffs(28, 84)
+                        .addBox(-11.5F, -3.5F, -1.2F, 11.5F, 7.0F, 2.4F),
+                PartPose.offset(-7.5F, 0.0F, 0.0F));
+        rightForearm.addOrReplaceChild("tip",
+                CubeListBuilder.create().texOffs(0, 84)
+                        .addBox(-3.5F, -2.0F, -1.0F, 3.5F, 4.0F, 2.0F),
+                PartPose.offsetAndRotation(-11.5F, 0.0F, 0.0F, 0.0F, 0.0F, -0.55F));
 
         PartDefinition leftArmor = leftFront.addOrReplaceChild("armor",
+                CubeListBuilder.create(), PartPose.ZERO);
+        leftArmor.addOrReplaceChild("upper",
                 CubeListBuilder.create().texOffs(0, 72).mirror()
-                        .addBox(-1.0F, -3.5F, -1.6F, 16.2F, 7.0F, 3.2F),
+                        .addBox(-1.5F, -2.0F, -2.0F, 9.0F, 4.0F, 4.0F),
                 PartPose.ZERO);
-        leftArmor.addOrReplaceChild("tip",
-                CubeListBuilder.create().texOffs(40, 72).mirror()
-                        .addBox(0.0F, -2.5F, -1.0F, 4.0F, 5.0F, 2.0F),
-                PartPose.ZERO);
+        PartDefinition leftForearm = leftArmor.addOrReplaceChild("forearm",
+                CubeListBuilder.create().texOffs(28, 84).mirror()
+                        .addBox(0.0F, -3.5F, -1.2F, 11.5F, 7.0F, 2.4F),
+                PartPose.offset(7.5F, 0.0F, 0.0F));
+        leftForearm.addOrReplaceChild("tip",
+                CubeListBuilder.create().texOffs(0, 84).mirror()
+                        .addBox(0.0F, -2.0F, -1.0F, 3.5F, 4.0F, 2.0F),
+                PartPose.offsetAndRotation(11.5F, 0.0F, 0.0F, 0.0F, 0.0F, 0.55F));
 
         // Thin plates over the remaining six legs, each one breaks on its own.
         CubeListBuilder rightPlate = CubeListBuilder.create().texOffs(56, 40)
@@ -186,28 +201,36 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         float guard = this.updateGuard(entity);
         if (guard <= 0.0F)
         {
-            this.rightFrontArmor.zRot = 0.0F;
-            this.leftFrontArmor.zRot = 0.0F;
+            this.resetForearms();
             return;
         }
 
-        // The foreleg folds at the elbow: the upper arm swings up and forward, the big shield plate
-        // bends further up behind it, so both front legs together read as the W shaped guard of the
-        // reference artwork. The big leftmost stroke of the W is the forearm plate, which ends up in
-        // front of the face. A strike unfolds them a little so the attack animation stays visible.
-        float strike = 1.0F - this.attackTime * 0.4F;
-        float lift = GUARD_LIFT_ROLL * strike * guard;
-        float elbow = GUARD_ELBOW_ROLL * strike * guard;
+        // Guard silhouette: the upper leg turns into the horizontal bar in front of the face and the
+        // broad forearm plate folds down at the elbow into the falling slash hanging in front of the
+        // face, the "厂" shape of the reference guard. A strike unfolds the forearm a little so the
+        // attack animation still reads while the guard is up.
+        float strike = 1.0F - this.attackTime * 0.35F;
         float forward = GUARD_FORWARD_YAW * guard;
+        float lift = GUARD_LIFT_ROLL * strike * guard;
+        float fold = GUARD_FOREARM_ROLL * strike * guard;
         this.rightFrontLeg.yRot = -forward;
         this.rightFrontLeg.zRot = lift;
         this.leftFrontLeg.yRot = forward;
         this.leftFrontLeg.zRot = -lift;
-        this.rightFrontArmor.zRot = elbow;
-        this.leftFrontArmor.zRot = -elbow;
+        if (this.rightForearm != null)
+        {
+            this.rightForearm.zRot = -fold;
+            this.leftForearm.zRot = fold;
+        }
 
         // The head tucks down behind the shields.
-        this.head.xRot += 0.24F * guard;
+        this.head.xRot += 0.22F * guard;
+    }
+
+    private void resetForearms()
+    {
+        this.rightForearm.zRot = 0.0F;
+        this.leftForearm.zRot = 0.0F;
     }
 
     private float updateGuard(T entity)

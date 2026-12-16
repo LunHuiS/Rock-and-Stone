@@ -162,6 +162,9 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
         float first = side < 0.0F ? -5.0F : 3.0F;
         float second = side < 0.0F ? -10.0F : 8.0F;
         armor.addOrReplaceChild("fur", legFur(first, second), PartPose.ZERO);
+
+        // The blade has no hinged forearm plate, but the shared guard model expects the joint.
+        armor.addOrReplaceChild("forearm", CubeListBuilder.create(), PartPose.ZERO);
     }
 
     /** The thorax continues the abdomen's longitudinal stripe and its bristles, without a crossbar. */
