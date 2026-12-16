@@ -72,14 +72,17 @@ public final class GuardSpiderArmorHandler
         }
 
         float taken = amount * GuardSpider.ARMOR_DAMAGE_MULTIPLIER;
-        event.setAmount(taken);
         if (part.isFrontLeg())
         {
-            spider.accumulateFrontLegDamage(part, taken);
+            // A guard sleeve soaks the hit first: only the damage beyond its remaining armour health
+            // reaches the body. A blade has no such pool, it just keeps the half damage forever.
+            event.setAmount(spider.usesFrontLegArmorPool()
+                    ? spider.absorbFrontLegDamage(part, taken)
+                    : taken);
+            return;
         }
-        else
-        {
-            spider.breakArmor(part);
-        }
+
+        event.setAmount(taken);
+        spider.breakArmor(part);
     }
 }

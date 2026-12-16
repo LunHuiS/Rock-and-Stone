@@ -24,7 +24,9 @@ import org.joml.Vector3f;
  * remaining six legs. While a part still carries its armour a hit on it is halved; breaking the armour
  * costs a little of the armour attribute and throws chitin debris, so a guard becomes easier to kill
  * the more of its plating the player breaks off. The front sleeves are the only armour with health:
- * they hold out for eight points of (already halved) damage before they tear.
+ * they soak up eight points of (already halved) damage, and while a sleeve still has health the body
+ * behind it takes nothing. Only damage beyond the remaining sleeve health reaches the body; once the
+ * sleeve is used up it tears and loses its damage reduction.
  * <p>
  * The armour state is a bit mask in the synced entity data, the model hides exactly the plates that
  * were broken. Shells never grow back.
@@ -136,19 +138,40 @@ public class GuardSpider extends Spider
     }
 
     /**
-     * Charges the damage a front leg just took. The sleeve breaks once it has soaked up its armour
-     * health and loses its damage reduction with it.
-     *
-     * @param damage damage the leg took, already cut by {@link #ARMOR_DAMAGE_MULTIPLIER}
+     * @return damage the sleeve of one front leg can still soak up, counted after the armour cut
      */
-    public void accumulateFrontLegDamage(GuardSpiderPart part, float damage)
+    public float frontLegArmorHealth(GuardSpiderPart part)
     {
         int index = part == GuardSpiderPart.FRONT_LEG_LEFT ? 1 : 0;
-        this.frontLegDamage[index] += damage;
-        if (this.frontLegDamage[index] >= FRONT_LEG_ARMOR_HEALTH)
+        return Math.max(0.0F, FRONT_LEG_ARMOR_HEALTH - this.frontLegDamage[index]);
+    }
+
+    /**
+     * Lets the sleeve of a front leg take the whole hit. While the sleeve still has armour health the
+     * body is untouched; only damage beyond the remaining health reaches it. The sleeve tears once its
+     * health is used up and loses its damage reduction with it.
+     *
+     * @param damage damage of the hit, already cut by {@link #ARMOR_DAMAGE_MULTIPLIER}
+     * @return damage that overflows onto the body
+     */
+    public float absorbFrontLegDamage(GuardSpiderPart part, float damage)
+    {
+        int index = part == GuardSpiderPart.FRONT_LEG_LEFT ? 1 : 0;
+        float absorbed = Math.min(this.frontLegArmorHealth(part), Math.max(0.0F, damage));
+        this.frontLegDamage[index] += absorbed;
+        if (this.frontLegArmorHealth(part) <= 1.0E-4F)
         {
             this.breakArmor(part);
         }
+        return Math.max(0.0F, damage - absorbed);
+    }
+
+    /**
+     * @return whether the front legs have a breakable sleeve that soaks up damage before the body
+     */
+    public boolean usesFrontLegArmorPool()
+    {
+        return true;
     }
 
     private void reduceArmor(float cost)

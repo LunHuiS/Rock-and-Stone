@@ -17,7 +17,8 @@ import net.minecraft.world.level.Level;
  * It shares the armour system of the {@link GuardSpider}: thorax, abdomen and the six regular legs
  * carry a basic fur covered armour that halves a hit and breaks in one hit, taking the fur with it.
  * The two front legs are blades instead of sleeves: their armour can never be broken, a hit that
- * lands on a blade is simply halved forever, and their white fur stays as well.
+ * lands on a blade is simply halved forever, and their white fur stays as well. There is no sleeve
+ * pool, so the halved damage always reaches the body.
  * <p>
  * Head and chassis carry no fur and no armour, exactly like the guard.
  */
@@ -90,12 +91,13 @@ public class BladeSpider extends GuardSpider
     }
 
     /**
-     * Blades have no armour health, the damage reduction of a front leg never wears off.
+     * Blades have no armour pool: a blade never tears, so a hit on it is simply halved forever and the
+     * halved damage always reaches the body.
      */
     @Override
-    public void accumulateFrontLegDamage(GuardSpiderPart part, float damage)
+    public boolean usesFrontLegArmorPool()
     {
-        // Intentionally empty: an unbreakable blade does not track damage.
+        return false;
     }
 
     /**

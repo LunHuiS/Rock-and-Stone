@@ -2,6 +2,9 @@ package com.rockandstone.client;
 
 import com.rockandstone.RockAndStoneMod;
 import com.rockandstone.entity.BladeSpider;
+import com.rockandstone.entity.GuardSpiderPart;
+import java.util.EnumMap;
+import java.util.Map;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
@@ -25,9 +28,24 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
     public static final ModelLayerLocation LAYER =
             new ModelLayerLocation(new ResourceLocation(RockAndStoneMod.MOD_ID, "blade_spider"), "main");
 
+    private final Map<GuardSpiderPart, ModelPart> legFlesh = new EnumMap<>(GuardSpiderPart.class);
+
     public BladeSpiderModel(ModelPart root)
     {
         super(root);
+
+        this.legFlesh.put(GuardSpiderPart.MIDDLE_FRONT_LEG_RIGHT,
+                root.getChild("right_middle_front_leg").getChild("flesh"));
+        this.legFlesh.put(GuardSpiderPart.MIDDLE_FRONT_LEG_LEFT,
+                root.getChild("left_middle_front_leg").getChild("flesh"));
+        this.legFlesh.put(GuardSpiderPart.MIDDLE_HIND_LEG_RIGHT,
+                root.getChild("right_middle_hind_leg").getChild("flesh"));
+        this.legFlesh.put(GuardSpiderPart.MIDDLE_HIND_LEG_LEFT,
+                root.getChild("left_middle_hind_leg").getChild("flesh"));
+        this.legFlesh.put(GuardSpiderPart.HIND_LEG_RIGHT,
+                root.getChild("right_hind_leg").getChild("flesh"));
+        this.legFlesh.put(GuardSpiderPart.HIND_LEG_LEFT,
+                root.getChild("left_hind_leg").getChild("flesh"));
     }
 
     public static LayerDefinition createBodyLayer()
@@ -82,18 +100,46 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
                 PartPose.ZERO);
         abdomenShell.addOrReplaceChild("fur", abdomenFur(), PartPose.ZERO);
 
-        // The six regular legs carry no white and no fur at all. Their armour still works, it only
-        // has no visual of its own, so the child stays empty.
-        for (PartDefinition leg : new PartDefinition[] {rightMiddleFront, rightMiddleHind, rightHind,
-                leftMiddleFront, leftMiddleHind, leftHind})
-        {
-            leg.addOrReplaceChild("armor", CubeListBuilder.create(), PartPose.ZERO);
-        }
+        // The six regular legs carry no white and no fur at all. Their thin plate has no visual of its
+        // own, the empty armor child only keeps the inherited hide-on-break lookup working. Once the
+        // plate is broken the plain flesh sleeve below appears and covers the dark chitin leg.
+        CubeListBuilder rightFlesh = CubeListBuilder.create().texOffs(0, 46)
+                .addBox(-15.0F, -1.15F, -1.15F, 16.0F, 2.3F, 2.3F);
+        CubeListBuilder leftFlesh = CubeListBuilder.create().texOffs(0, 46).mirror()
+                .addBox(-1.0F, -1.15F, -1.15F, 16.0F, 2.3F, 2.3F);
+
+        addLegFlesh(rightMiddleFront, rightFlesh);
+        addLegFlesh(rightMiddleHind, rightFlesh);
+        addLegFlesh(rightHind, rightFlesh);
+        addLegFlesh(leftMiddleFront, leftFlesh);
+        addLegFlesh(leftMiddleHind, leftFlesh);
+        addLegFlesh(leftHind, leftFlesh);
 
         blade(rightFront, -1.0F);
         blade(leftFront, 1.0F);
 
         return LayerDefinition.create(mesh, 128, 128);
+    }
+
+    /**
+     * Adds the armoured and the hidden flesh layer of one regular leg.
+     */
+    private static void addLegFlesh(PartDefinition leg, CubeListBuilder flesh)
+    {
+        leg.addOrReplaceChild("armor", CubeListBuilder.create(), PartPose.ZERO);
+        leg.addOrReplaceChild("flesh", flesh, PartPose.ZERO);
+    }
+
+    @Override
+    public void setupAnim(T entity, float limbSwing, float limbSwingAmount, float ageInTicks,
+                          float netHeadYaw, float headPitch)
+    {
+        super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+
+        for (Map.Entry<GuardSpiderPart, ModelPart> entry : this.legFlesh.entrySet())
+        {
+            entry.getValue().visible = !entity.isArmorIntact(entry.getKey());
+        }
     }
 
     /**
@@ -130,7 +176,8 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
 
     /**
      * A white cross on top of the abdomen and a fully white rear face. Only the longitudinal arm
-     * carries bristles; the transverse arm and the rest of the abdomen stay flat.
+     * carries bristles; the rest of the abdomen stays flat. The transverse arm is the shorter one and
+     * wraps down both side faces, stopping well above the belly.
      */
     private static CubeListBuilder abdomenFur()
     {
@@ -138,6 +185,8 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
         fur.addBox(-1.0F, -4.5F, -6.5F, 2.0F, 0.5F, 13.0F);
         fur.addBox(-5.5F, -4.5F, -1.0F, 4.5F, 0.5F, 2.0F);
         fur.addBox(1.0F, -4.5F, -1.0F, 4.5F, 0.5F, 2.0F);
+        fur.addBox(-5.75F, -4.5F, -1.0F, 0.5F, 4.0F, 2.0F);
+        fur.addBox(5.25F, -4.5F, -1.0F, 0.5F, 4.0F, 2.0F);
         fur.addBox(-5.5F, -4.5F, 5.5F, 11.0F, 9.0F, 1.0F);
         spike(fur, -1.0F, -4.5F, -5.0F, 2.0F, 2.5F);
         spike(fur, -1.0F, -4.5F, -1.0F, 2.0F, 3.0F);
