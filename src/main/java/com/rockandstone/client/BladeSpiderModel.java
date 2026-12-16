@@ -12,8 +12,8 @@ import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Spider model of the blade spider: the vanilla chassis, a white cross with bristles on the back, a
- * white coated abdomen and two long blades instead of front legs.
+ * Spider model of the blade spider: the vanilla chassis, a white cross on the abdomen, a bristled
+ * stripe running towards the thorax, a white rear face and two long blades instead of front legs.
  * <p>
  * The six regular legs carry no white and no fur. The white parts sit in children named exactly like
  * the armour of the {@link GuardSpiderModel}, so the inherited animation hides them as soon as the
@@ -70,8 +70,17 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
         PartDefinition leftFront = root.addOrReplaceChild("left_front_leg", leftLeg,
                 PartPose.offset(4.0F, 15.0F, -1.0F));
 
-        body0.addOrReplaceChild("shell", crossFur(), PartPose.ZERO);
-        body1.addOrReplaceChild("shell", abdomenFur(), PartPose.ZERO);
+        // Dark chitin hides the full flesh bodies until the shell and its white fur break together.
+        PartDefinition bodyShell = body0.addOrReplaceChild("shell",
+                CubeListBuilder.create().texOffs(0, 32)
+                        .addBox(-3.25F, -3.25F, -3.25F, 6.5F, 6.5F, 6.5F),
+                PartPose.ZERO);
+        bodyShell.addOrReplaceChild("fur", thoraxFur(), PartPose.ZERO);
+        PartDefinition abdomenShell = body1.addOrReplaceChild("shell",
+                CubeListBuilder.create().texOffs(64, 24)
+                        .addBox(-5.25F, -4.25F, -6.25F, 10.5F, 8.5F, 12.5F),
+                PartPose.ZERO);
+        abdomenShell.addOrReplaceChild("fur", abdomenFur(), PartPose.ZERO);
 
         // The six regular legs carry no white and no fur at all. Their armour still works, it only
         // has no visual of its own, so the child stays empty.
@@ -109,29 +118,30 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
         armor.addOrReplaceChild("fur", legFur(first, second), PartPose.ZERO);
     }
 
-    /**
-     * A white cross over the back of the thorax. Only the arm that runs sideways carries bristles,
-     * the arm along the body stays flat.
-     */
-    private static CubeListBuilder crossFur()
+    /** The thorax continues the abdomen's longitudinal stripe and its bristles, without a crossbar. */
+    private static CubeListBuilder thoraxFur()
     {
         CubeListBuilder fur = CubeListBuilder.create().texOffs(0, 64);
-        fur.addBox(-4.0F, -3.5F, -1.0F, 8.0F, 0.5F, 2.0F);
         fur.addBox(-1.0F, -3.5F, -4.0F, 2.0F, 0.5F, 8.0F);
-        spike(fur, -3.5F, -3.5F, -1.0F, 2.0F, 2.5F);
-        spike(fur, -1.0F, -3.5F, -1.0F, 2.0F, 3.0F);
-        spike(fur, 1.5F, -3.5F, -1.0F, 2.0F, 2.5F);
+        spike(fur, -1.0F, -3.5F, -3.0F, 2.0F, 2.5F);
+        spike(fur, -1.0F, -3.5F, 0.0F, 2.0F, 3.0F);
         return fur;
     }
 
-    /** The abdomen is painted white: a coat over the top, both flanks and the rear, no bristles. */
+    /**
+     * A white cross on top of the abdomen and a fully white rear face. Only the longitudinal arm
+     * carries bristles; the transverse arm and the rest of the abdomen stay flat.
+     */
     private static CubeListBuilder abdomenFur()
     {
         CubeListBuilder fur = CubeListBuilder.create().texOffs(0, 64);
-        fur.addBox(-5.5F, -5.0F, -6.5F, 11.0F, 1.5F, 13.0F);
-        fur.addBox(-6.0F, -4.0F, -6.5F, 1.0F, 6.0F, 13.0F);
-        fur.addBox(5.0F, -4.0F, -6.5F, 1.0F, 6.0F, 13.0F);
-        fur.addBox(-5.5F, -4.0F, 5.5F, 11.0F, 6.0F, 1.0F);
+        fur.addBox(-1.0F, -4.5F, -6.5F, 2.0F, 0.5F, 13.0F);
+        fur.addBox(-5.5F, -4.5F, -1.0F, 4.5F, 0.5F, 2.0F);
+        fur.addBox(1.0F, -4.5F, -1.0F, 4.5F, 0.5F, 2.0F);
+        fur.addBox(-5.5F, -4.5F, 5.5F, 11.0F, 9.0F, 1.0F);
+        spike(fur, -1.0F, -4.5F, -5.0F, 2.0F, 2.5F);
+        spike(fur, -1.0F, -4.5F, -1.0F, 2.0F, 3.0F);
+        spike(fur, -1.0F, -4.5F, 3.0F, 2.0F, 2.5F);
         return fur;
     }
 
