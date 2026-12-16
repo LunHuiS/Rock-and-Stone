@@ -36,11 +36,14 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     /** Fixed roll of the armoured arm hanging down from the knee of the inverted V. */
     private static final float FORELEG_ARM_ROLL = 1.0F;
 
-    /** Forward tilt that moves the inverted V in front of the head while guarding. */
+    /** Forward tilt of the whole inverted V, always on so the legs never sit behind the body. */
     private static final float GUARD_FORWARD_YAW = 1.1F;
 
-    /** Extra lift of the whole inverted V while guarding. */
-    private static final float GUARD_LIFT_ROLL = 0.2F;
+    /** Extra knee lift while guarding, which swings the short shin up to vertical. */
+    private static final float GUARD_KNEE_LIFT = 0.95F;
+
+    /** Extra fold of the armoured arm while guarding, which makes it hang straight down. */
+    private static final float GUARD_ARM_STRAIGHTEN = 2.07F;
 
     /** How fast the guard pose is blended in and out per frame. */
     private static final float GUARD_STEP = 0.25F;
@@ -53,6 +56,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     private final ModelPart head;
     private final ModelPart rightPlate;
     private final ModelPart leftPlate;
+    private final ModelPart rightArmor;
+    private final ModelPart leftArmor;
     private final ModelPart rightFrontLeg;
     private final ModelPart leftFrontLeg;
     private final Map<GuardSpiderPart, ModelPart> legArmors = new EnumMap<>(GuardSpiderPart.class);
@@ -66,8 +71,10 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         this.bodyShell = root.getChild("body0").getChild("shell");
         this.abdomenShell = root.getChild("body1").getChild("shell");
         this.head = root.getChild("head");
-        this.rightPlate = root.getChild("right_front_leg").getChild("armor").getChild("plate");
-        this.leftPlate = root.getChild("left_front_leg").getChild("armor").getChild("plate");
+        this.rightArmor = root.getChild("right_front_leg").getChild("armor");
+        this.leftArmor = root.getChild("left_front_leg").getChild("armor");
+        this.rightPlate = this.rightArmor.getChild("plate");
+        this.leftPlate = this.leftArmor.getChild("plate");
         this.rightFrontLeg = root.getChild("right_front_leg");
         this.leftFrontLeg = root.getChild("left_front_leg");
 
@@ -198,18 +205,23 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
 
         // The bent foreleg keeps its inverted V at all times: the short shin rises and the armoured
         // arm hangs from the knee, reaching as far out as the original straight leg so the foot keeps
-        // its old spot. Guarding swings the whole V forward until the armoured piece sits in front of
-        // the head, on its own side of the face. The blade spider keeps the vanilla pose.
+        // its old spot. The whole V is already swung forward, so it never sits behind the body.
+        // Guarding straightens it: the shin swings up and the armoured arm hangs straight down in
+        // front of the head, like the long white stripe of the blade. The blade spider keeps the
+        // vanilla pose.
         float guard = this.updateGuard(entity);
         if (entity.canGuardFace())
         {
             float strike = 1.0F - this.attackTime * 0.3F;
-            float forward = GUARD_FORWARD_YAW * guard;
-            float knee = (FORELEG_KNEE_ROLL + GUARD_LIFT_ROLL * guard) * strike;
-            this.rightFrontLeg.yRot = -forward;
-            this.leftFrontLeg.yRot = forward;
+            float yaw = GUARD_FORWARD_YAW * strike;
+            float knee = (FORELEG_KNEE_ROLL + GUARD_KNEE_LIFT * guard) * strike;
+            float straighten = GUARD_ARM_STRAIGHTEN * guard * strike;
+            this.rightFrontLeg.yRot = -yaw;
+            this.leftFrontLeg.yRot = yaw;
             this.rightFrontLeg.zRot = knee;
             this.leftFrontLeg.zRot = -knee;
+            this.rightArmor.zRot = -FORELEG_ARM_ROLL - straighten;
+            this.leftArmor.zRot = FORELEG_ARM_ROLL + straighten;
         }
 
         // The head tucks down behind the shields.
