@@ -12,12 +12,13 @@ import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Spider model of the blade spider: the vanilla chassis, white fur over the armoured parts and two
- * long blades instead of front legs.
+ * Spider model of the blade spider: the vanilla chassis, a white cross with bristles on the back, a
+ * white coated abdomen and two long blades instead of front legs.
  * <p>
- * The fur sits in children named exactly like the armour of the {@link GuardSpiderModel}, so the
- * inherited animation hides the fur of a part as soon as its armour breaks. The blades and their fur
- * live on the unbreakable front legs and therefore never disappear.
+ * The six regular legs carry no white and no fur. The white parts sit in children named exactly like
+ * the armour of the {@link GuardSpiderModel}, so the inherited animation hides them as soon as the
+ * armour of their part breaks and uncovers the yellow flesh underneath. The blades and their fur live
+ * on the unbreakable front legs and therefore never disappear.
  */
 public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
 {
@@ -69,17 +70,15 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
         PartDefinition leftFront = root.addOrReplaceChild("left_front_leg", leftLeg,
                 PartPose.offset(4.0F, 15.0F, -1.0F));
 
-        body0.addOrReplaceChild("shell", thoraxFur(), PartPose.ZERO);
+        body0.addOrReplaceChild("shell", crossFur(), PartPose.ZERO);
         body1.addOrReplaceChild("shell", abdomenFur(), PartPose.ZERO);
 
-        // The fur of a regular leg is its armour: once the plate breaks the fur is gone as well.
-        for (PartDefinition leg : new PartDefinition[] {rightMiddleFront, rightMiddleHind, rightHind})
+        // The six regular legs carry no white and no fur at all. Their armour still works, it only
+        // has no visual of its own, so the child stays empty.
+        for (PartDefinition leg : new PartDefinition[] {rightMiddleFront, rightMiddleHind, rightHind,
+                leftMiddleFront, leftMiddleHind, leftHind})
         {
-            leg.addOrReplaceChild("armor", legFur(-5.0F, -10.0F), PartPose.ZERO);
-        }
-        for (PartDefinition leg : new PartDefinition[] {leftMiddleFront, leftMiddleHind, leftHind})
-        {
-            leg.addOrReplaceChild("armor", legFur(3.0F, 8.0F), PartPose.ZERO);
+            leg.addOrReplaceChild("armor", CubeListBuilder.create(), PartPose.ZERO);
         }
 
         blade(rightFront, -1.0F);
@@ -110,32 +109,29 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
         armor.addOrReplaceChild("fur", legFur(first, second), PartPose.ZERO);
     }
 
-    /** Short bristles along the back of the thorax. */
-    private static CubeListBuilder thoraxFur()
+    /**
+     * A white cross over the back of the thorax. Only the arm that runs sideways carries bristles,
+     * the arm along the body stays flat.
+     */
+    private static CubeListBuilder crossFur()
     {
         CubeListBuilder fur = CubeListBuilder.create().texOffs(0, 64);
-        spike(fur, -2.5F, -3.0F, -2.5F, 2.0F, 2.5F);
-        spike(fur, 0.5F, -3.0F, -2.5F, 2.0F, 3.5F);
-        spike(fur, -2.5F, -3.0F, 0.5F, 2.0F, 3.0F);
-        spike(fur, 0.5F, -3.0F, 0.5F, 2.0F, 2.5F);
-        spike(fur, -1.0F, -3.0F, -1.0F, 2.0F, 4.0F);
+        fur.addBox(-4.0F, -3.5F, -1.0F, 8.0F, 0.5F, 2.0F);
+        fur.addBox(-1.0F, -3.5F, -4.0F, 2.0F, 0.5F, 8.0F);
+        spike(fur, -3.5F, -3.5F, -1.0F, 2.0F, 2.5F);
+        spike(fur, -1.0F, -3.5F, -1.0F, 2.0F, 3.0F);
+        spike(fur, 1.5F, -3.5F, -1.0F, 2.0F, 2.5F);
         return fur;
     }
 
-    /** A coat of bristles over the abdomen, the brown chitin still shows between the spikes. */
+    /** The abdomen is painted white: a coat over the top, both flanks and the rear, no bristles. */
     private static CubeListBuilder abdomenFur()
     {
         CubeListBuilder fur = CubeListBuilder.create().texOffs(0, 64);
         fur.addBox(-5.5F, -5.0F, -6.5F, 11.0F, 1.5F, 13.0F);
-        for (int row = 0; row < 4; row++)
-        {
-            float z = -5.5F + row * 3.0F;
-            spike(fur, -4.0F, -5.0F, z, 2.5F, 3.0F + row * 0.5F);
-            spike(fur, -1.0F, -5.0F, z, 2.5F, 4.0F);
-            spike(fur, 2.0F, -5.0F, z, 2.5F, 3.0F + row * 0.5F);
-        }
-        fur.addBox(-6.0F, -3.0F, -4.0F, 1.0F, 3.0F, 8.0F);
-        fur.addBox(5.0F, -3.0F, -4.0F, 1.0F, 3.0F, 8.0F);
+        fur.addBox(-6.0F, -4.0F, -6.5F, 1.0F, 6.0F, 13.0F);
+        fur.addBox(5.0F, -4.0F, -6.5F, 1.0F, 6.0F, 13.0F);
+        fur.addBox(-5.5F, -4.0F, 5.5F, 11.0F, 6.0F, 1.0F);
         return fur;
     }
 
