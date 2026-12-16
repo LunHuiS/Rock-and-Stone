@@ -161,6 +161,7 @@ com.rockandstone
 [probability] base=1.25 oneSwarmPerGameDay=true cooldownSeconds=600
 [spawn]   weightBudgetMin=8.0 weightBudgetMax=12.0 spiderWeight=1.0 caveSpiderWeight=0.5
           guardSpiderWeight=1.5
+          bladeSpiderWeight=1.5
           patchesMin=2 patchesMax=4 patchSpreadBlocks=6 patchMinDistance=8 minWeightPerPatch=4.0
           spawnWindowSeconds=10 minDistanceFromPlayer=4 maxDistanceFromPlayer=128
           playerBonusPerExtra=0.25 playerBonusCap=1.75 sameScreenCap=64 particleLeadSeconds=2
@@ -217,6 +218,47 @@ com.rockandstone
 
 ---
 
+## 5A. 刀锋蜘蛛（Blade Spider）
+
+参考：DRG 刀锋异虫（`2026-12-16 15-34-01.mp4` 全身、`15-34-51.mp4` 屁股）。
+白色绒毛覆盖胸、屁股和各条腿，两条前腿是蓝灰色长刀。
+
+### 5A.1 基本
+
+| 项 | 值 |
+|---|---|
+| 生命 | **22.4**（蜘蛛 16 × 1.4） |
+| 护甲 | **1.4**（蜘蛛 1.0 × 1.4） |
+| 移速 | `0.375` = `BASE_SPEED 0.3 × SPEED_FACTOR 1.25`，冲锋/近身自动同比例（冲锋 ≈9.4、近身 ≈6.7 格/秒） |
+| 生成 | 刷怪蛋 + 虫潮（`bladeSpiderWeight` 默认 **1.5**） |
+| 代码 | `entity/BladeSpider.java`（**继承 `GuardSpider`**，复用部位盒/护甲掩码/命中判定） |
+
+### 5A.2 护甲规则
+
+| 部位 | 减伤 | 破坏 | 护甲损失 | 绒毛 |
+|---|---|---|---|---|
+| 头 / 底盘 | 无 | 不可破 | 0 | 无毛 |
+| 胸（`BODY`） | −50% | 一击 | −1 | 破甲后消失 |
+| 屁股（`ABDOMEN`） | −50% | 一击 | −1 | 破甲后消失 |
+| 其余六腿 | −50% | 一击 | 各 −0.5 | 破甲后消失 |
+| **两条前腿（刀）** | **−50%，永久** | **不可破坏**（爆炸也不行） | 0 | **永不消失** |
+
+- 实现方式：`BladeSpider.breakArmor()` 对 `isFrontLeg()` 直接 return；
+  `accumulateFrontLegDamage()` 覆写为空（刀不累积护甲血量）；
+  `baseArmor()` 覆写为 1.4，读档重算护甲不会错用护卫的 2.5。
+- 减伤判定、爆炸判定、碎片粒子完全复用 `GuardSpiderArmorHandler`（`instanceof GuardSpider` 命中子类）。
+
+### 5A.3 模型与贴图
+
+- `client/BladeSpiderModel extends GuardSpiderModel`：骨架相同，**甲片子部件沿用 `shell` / `armor` 命名**，
+  所以父类的「破甲隐藏」逻辑直接作用于绒毛，不用重写 `setupAnim`。
+- 绒毛 = 底方块 + 半宽尖端方块组成的毛刺；胸 5 根、屁股 12 根 + 白色毛被与两侧毛簇、每条腿 2 根。
+- 前腿 = 12 单位蓝灰刀身 + 3 单位刀尖，外加腿毛；抬前腿动画保留。
+- 贴图 `blade_spider.png`（128×128：深棕几丁质 / 黄色口器与腹面 / 白毛 / 蓝灰刀），
+  发光眼 `blade_spider_eyes.png`；由临时 PowerShell 脚本程序化生成（System.Drawing 逐像素噪声）。
+
+---
+
 ## 6. 资源清单
 
 ```
@@ -249,6 +291,8 @@ src/main/resources
 | 部位盒范围 / 命中容差 | `entity/GuardSpiderPart.java` / `GuardSpiderHitbox.PICK_INFLATE` |
 | 甲片几何、UV、贴图 | `client/GuardSpiderModel.createBodyLayer()` + 两张 png |
 | 护卫蜘蛛进虫潮的权重 / 类型概率 | `swarm/SwarmSpawner.startWave()` 的类型列表 + `[spawn] guardSpiderWeight` |
+| 刀锋蜘蛛数值（血/甲/速/权重） | `entity/BladeSpider.java` + `[spawn] bladeSpiderWeight` |
+| 刀锋绒毛/刀的造型 | `client/BladeSpiderModel.java`（毛刺在 `spike()`，刀在 `blade()`） |
 | 精英概率 / 精英效果池 | `event/EliteSpiderTrait.java` 的 `ELITE_CHANCE` 与 `EFFECTS` |
 | 播种距离分布 | `swarm/SwarmSpawner.java` 的 `SPAWN_DISTANCE_PEAK` / `SPAWN_DISTANCE_SPREAD` |
 | 播报台词 | `lang/*.json` |

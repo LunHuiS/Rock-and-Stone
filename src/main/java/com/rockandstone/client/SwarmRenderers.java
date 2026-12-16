@@ -22,6 +22,7 @@ public final class SwarmRenderers
     public static void registerLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event)
     {
         event.registerLayerDefinition(GuardSpiderModel.LAYER, GuardSpiderModel::createBodyLayer);
+        event.registerLayerDefinition(BladeSpiderModel.LAYER, BladeSpiderModel::createBodyLayer);
     }
 
     @SubscribeEvent
@@ -30,5 +31,6 @@ public final class SwarmRenderers
         event.registerEntityRenderer(EntityType.SPIDER, SwarmSpiderRenderer::new);
         event.registerEntityRenderer(EntityType.CAVE_SPIDER, SwarmCaveSpiderRenderer::new);
         event.registerEntityRenderer(ModEntities.GUARD_SPIDER.get(), GuardSpiderRenderer::new);
+        event.registerEntityRenderer(ModEntities.BLADE_SPIDER.get(), BladeSpiderRenderer::new);
     }
 }

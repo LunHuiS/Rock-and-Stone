@@ -114,7 +114,8 @@ public final class SwarmSpawner
         List<CreatureWeight> weights = List.of(
                 new CreatureWeight(EntityType.SPIDER, RockAndStoneConfig.SPIDER_WEIGHT.get()),
                 new CreatureWeight(EntityType.CAVE_SPIDER, RockAndStoneConfig.CAVE_SPIDER_WEIGHT.get()),
-                new CreatureWeight(ModEntities.GUARD_SPIDER.get(), RockAndStoneConfig.GUARD_SPIDER_WEIGHT.get()));
+                new CreatureWeight(ModEntities.GUARD_SPIDER.get(), RockAndStoneConfig.GUARD_SPIDER_WEIGHT.get()),
+                new CreatureWeight(ModEntities.BLADE_SPIDER.get(), RockAndStoneConfig.BLADE_SPIDER_WEIGHT.get()));
         double cheapest = weights.stream().mapToDouble(CreatureWeight::weight).min().orElse(1.0D);
         long spawnWindowTicks = RockAndStoneConfig.SPAWN_WINDOW_SECONDS.get() * 20L;
         long now = level.getGameTime();

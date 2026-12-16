@@ -35,6 +35,7 @@ public final class RockAndStoneConfig
     public static final ForgeConfigSpec.DoubleValue SPIDER_WEIGHT;
     public static final ForgeConfigSpec.DoubleValue CAVE_SPIDER_WEIGHT;
     public static final ForgeConfigSpec.DoubleValue GUARD_SPIDER_WEIGHT;
+    public static final ForgeConfigSpec.DoubleValue BLADE_SPIDER_WEIGHT;
     public static final ForgeConfigSpec.IntValue PATCHES_MIN;
     public static final ForgeConfigSpec.IntValue PATCHES_MAX;
     public static final ForgeConfigSpec.IntValue PATCH_SPREAD_BLOCKS;
@@ -124,6 +125,9 @@ public final class RockAndStoneConfig
         GUARD_SPIDER_WEIGHT = builder
                 .comment("Weight cost of one guard spider.")
                 .defineInRange("guardSpiderWeight", 1.5D, 0.01D, 64.0D);
+        BLADE_SPIDER_WEIGHT = builder
+                .comment("Weight cost of one blade spider.")
+                .defineInRange("bladeSpiderWeight", 1.5D, 0.01D, 64.0D);
         PATCHES_MIN = builder
                 .comment("Minimum number of spawn patches per wave.")
                 .defineInRange("patchesMin", 2, 1, 16);

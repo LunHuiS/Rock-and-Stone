@@ -7,5 +7,7 @@
   "rockandstone.swarm.warning3": "§c注意，矿工们。虫潮来袭。",
   "rockandstone.swarm.final": "§6最后一波来袭。坚守阵地！",
   "entity.rockandstone.guard_spider": "护卫蜘蛛",
-  "item.rockandstone.guard_spider_spawn_egg": "护卫蜘蛛刷怪蛋"
+  "item.rockandstone.guard_spider_spawn_egg": "护卫蜘蛛刷怪蛋",
+  "entity.rockandstone.blade_spider": "刀锋蜘蛛",
+  "item.rockandstone.blade_spider_spawn_egg": "刀锋蜘蛛刷怪蛋"
 }

@@ -1,6 +1,7 @@
 package com.rockandstone.registry;
 
 import com.rockandstone.RockAndStoneMod;
+import com.rockandstone.entity.BladeSpider;
 import com.rockandstone.entity.GuardSpider;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
@@ -37,6 +38,16 @@ public final class ModEntities
     public static final RegistryObject<Item> GUARD_SPIDER_SPAWN_EGG = ITEMS.register("guard_spider_spawn_egg",
             () -> new ForgeSpawnEggItem(GUARD_SPIDER, 0x3B2E20, 0xD9C46A, new Item.Properties()));
 
+    /** The blade spider shares the spider chassis, its blades and fur are model and armour only. */
+    public static final RegistryObject<EntityType<BladeSpider>> BLADE_SPIDER = ENTITY_TYPES.register("blade_spider",
+            () -> EntityType.Builder.of(BladeSpider::new, MobCategory.MONSTER)
+                    .sized(1.4F, 0.9F)
+                    .clientTrackingRange(8)
+                    .build(new ResourceLocation(RockAndStoneMod.MOD_ID, "blade_spider").toString()));
+
+    public static final RegistryObject<Item> BLADE_SPIDER_SPAWN_EGG = ITEMS.register("blade_spider_spawn_egg",
+            () -> new ForgeSpawnEggItem(BLADE_SPIDER, 0x2A1D12, 0xEDEDED, new Item.Properties()));
+
     private ModEntities()
     {
     }
@@ -52,6 +63,7 @@ public final class ModEntities
     private static void registerAttributes(EntityAttributeCreationEvent event)
     {
         event.put(GUARD_SPIDER.get(), GuardSpider.createAttributes().build());
+        event.put(BLADE_SPIDER.get(), BladeSpider.createAttributes().build());
     }
 
     private static void addCreativeTabItems(BuildCreativeModeTabContentsEvent event)
@@ -59,6 +71,7 @@ public final class ModEntities
         if (event.getTabKey() == CreativeModeTabs.SPAWN_EGGS)
         {
             event.accept(GUARD_SPIDER_SPAWN_EGG.get());
+            event.accept(BLADE_SPIDER_SPAWN_EGG.get());
         }
     }
 }

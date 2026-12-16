@@ -178,8 +178,17 @@ public class GuardSpider extends Spider
         AttributeInstance armor = this.getAttribute(Attributes.ARMOR);
         if (armor != null)
         {
-            armor.setBaseValue(Math.max(0.0D, BASE_ARMOR - broken));
+            armor.setBaseValue(Math.max(0.0D, this.baseArmor() - broken));
         }
+    }
+
+    /**
+     * Armour this spider starts with. Variants such as the blade spider have their own value, the
+     * armour restored after a reload has to use it as well.
+     */
+    protected double baseArmor()
+    {
+        return BASE_ARMOR;
     }
 
     private void spawnShellDebris(GuardSpiderPart part)

@@ -7,5 +7,7 @@
   "rockandstone.swarm.warning3": "§cHeads up, miners. A swarm is inbound.",
   "rockandstone.swarm.final": "§6Final wave incoming. Hold the line!",
   "entity.rockandstone.guard_spider": "Guard Spider",
-  "item.rockandstone.guard_spider_spawn_egg": "Guard Spider Spawn Egg"
+  "item.rockandstone.guard_spider_spawn_egg": "Guard Spider Spawn Egg",
+  "entity.rockandstone.blade_spider": "Blade Spider",
+  "item.rockandstone.blade_spider_spawn_egg": "Blade Spider Spawn Egg"
 }
