@@ -179,6 +179,7 @@ com.rockandstone
 |---|---|
 | 注册 id | `rockandstone:guard_spider` |
 | 生命 / 护甲 | 40 / 2.5（`GuardSpider.BASE_ARMOR`） |
+| 移速 | `0.225` = `BASE_SPEED 0.3 × SPEED_FACTOR 0.75`；冲锋与近身移动都乘在这个属性上，所以自动同比例变慢（冲锋 ≈5.6 格/秒，8 格内 ≈4.5 格/秒） |
 | 移动速度 | 0.3（与普通蜘蛛相同） |
 | 碰撞箱 | 1.4 × 0.9（底盘照抄原版） |
 | 刷怪蛋 | `rockandstone:guard_spider_spawn_egg`，创造页「刷怪蛋」 |
@@ -243,7 +244,7 @@ src/main/resources
 | 贴面吸附、绕障、岩浆恐惧、天花板路线 | `entity/SpiderChargeGoal.java` 顶部常量 |
 | 抬前腿距离 / 平滑速度 | `client/SwarmSpiderModel.java` 常量 |
 | 贴墙渲染倾斜的稳定性 | `client/SpiderCeilingRenderHandler.java`（`CONTACT_STABLE_TICKS`） |
-| 护卫蜘蛛血量 / 护甲 / 减伤 / 前腿护甲血量 | `entity/GuardSpider.java`（`createAttributes`、`ARMOR_DAMAGE_MULTIPLIER`、`FRONT_LEG_ARMOR_HEALTH`） |
+| 护卫蜘蛛血量 / 护甲 / 移速 / 减伤 / 前腿护甲血量 | `entity/GuardSpider.java`（`createAttributes`、`BASE_SPEED`、`SPEED_FACTOR`、`ARMOR_DAMAGE_MULTIPLIER`、`FRONT_LEG_ARMOR_HEALTH`） |
 | 各部位护甲损失 | `entity/GuardSpiderPart.Armor` 的构造参数 |
 | 部位盒范围 / 命中容差 | `entity/GuardSpiderPart.java` / `GuardSpiderHitbox.PICK_INFLATE` |
 | 甲片几何、UV、贴图 | `client/GuardSpiderModel.createBodyLayer()` + 两张 png |

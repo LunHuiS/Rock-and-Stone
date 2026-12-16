@@ -59,11 +59,20 @@ public class GuardSpider extends Spider
         super(type, level);
     }
 
+    /**
+     * Vanilla spider movement speed. It is the baseline of every spider of this mod: change it here
+     * and all scaled speeds follow.
+     */
+    public static final double BASE_SPEED = 0.3D;
+
+    /** The guard is heavier and slower than the vanilla spider. */
+    public static final double SPEED_FACTOR = 0.75D;
+
     public static AttributeSupplier.Builder createAttributes()
     {
         return Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH, 40.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.3D)
+                .add(Attributes.MOVEMENT_SPEED, BASE_SPEED * SPEED_FACTOR)
                 .add(Attributes.ARMOR, BASE_ARMOR);
     }
 

@@ -39,8 +39,9 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 public final class SpiderTraitHandler
 {
     /**
-     * Spider attribute 0.3 × 1.25 ≈ 7.5 blocks per second, a little more than a sprint jumping player
-     * at about 7.1 blocks per second. Higher values look unnaturally fast while crawling.
+     * Multiplier applied to the movement speed attribute of each spider, so a slower spider is slower
+     * while charging as well. Vanilla spider 0.3 × 1.25 ≈ 7.5 blocks per second, a little more than a
+     * sprint jumping player at about 7.1; the guard spider 0.225 × 1.25 ≈ 5.6 blocks per second.
      */
     private static final double CHARGE_SPEED_MODIFIER = 1.25D;
 
