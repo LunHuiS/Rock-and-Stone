@@ -45,7 +45,7 @@ public enum GuardSpiderPart
         /** Thin plate over a regular leg, breaks in one hit and costs half an armour point. */
         PLATE(0.5F),
         /** Absorbs most of the damage and only breaks once enough damage piled up. */
-        HEALTH(0.0F);
+        HEALTH(0.5F);
 
         private final float armorCost;
 

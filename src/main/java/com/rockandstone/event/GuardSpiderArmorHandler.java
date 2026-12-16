@@ -12,9 +12,12 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 /**
  * Resolves which part of a guard spider a hit struck and applies the armour rules:
  * <ul>
- *     <li>front legs are health based armour, most of the damage is absorbed until the sleeve breaks,</li>
- *     <li>thorax and abdomen shells and the leg plates break in a single hit and cost armour,</li>
- *     <li>an explosion hits every box inside its range, so it strips the whole plating at once.</li>
+ *     <li>a hit on a part that still carries its armour is halved,</li>
+ *     <li>shells and leg plates break in a single hit,</li>
+ *     <li>front leg sleeves have eight points of armour health and only tear once that is gone,</li>
+ *     <li>every broken piece costs armour, the guard gets squishier the more it loses,</li>
+ *     <li>an explosion hits every box inside its range, so it strips the whole plating at once and is
+ *     halved a single time.</li>
  * </ul>
  * Damage without a direction, e.g. fire or poison, is left alone.
  */
@@ -41,9 +44,21 @@ public final class GuardSpiderArmorHandler
         DamageSource source = event.getSource();
         if (source.is(DamageTypeTags.IS_EXPLOSION))
         {
+            boolean armored = false;
+            for (GuardSpiderPart part : GuardSpiderPart.values())
+            {
+                if (part.armor() != GuardSpiderPart.Armor.NONE && spider.isArmorIntact(part))
+                {
+                    armored = true;
+                }
+            }
             for (GuardSpiderPart part : GuardSpiderPart.values())
             {
                 spider.breakArmor(part);
+            }
+            if (armored)
+            {
+                event.setAmount(amount * GuardSpider.ARMOR_DAMAGE_MULTIPLIER);
             }
             return;
         }
@@ -54,9 +69,11 @@ public final class GuardSpiderArmorHandler
             return;
         }
 
+        float taken = amount * GuardSpider.ARMOR_DAMAGE_MULTIPLIER;
+        event.setAmount(taken);
         if (part.isFrontLeg())
         {
-            event.setAmount(spider.absorbWithFrontLeg(part, amount));
+            spider.accumulateFrontLegDamage(part, taken);
         }
         else
         {
