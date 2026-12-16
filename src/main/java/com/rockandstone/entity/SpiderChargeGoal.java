@@ -39,16 +39,16 @@ public class SpiderChargeGoal extends Goal
     /** Ticks between two attacks, the same delay the vanilla melee goal uses. */
     private static final int ATTACK_COOLDOWN_TICKS = 20;
 
-    /** Fastest a player moves on foot, a sprint jump at about 7.1 blocks per second. */
-    private static final double PLAYER_FASTEST_SPEED = 7.1D;
+    /** Walking speed of a player, 4.317 blocks per second. */
+    private static final double PLAYER_WALK_SPEED = 4.317D;
 
     /**
-     * Close range movement is 1.25 times the fastest speed of a player on foot, about 8.9 blocks per
-     * second for a vanilla spider. The modifier is derived from the speed baseline, so a slower spider
+     * Close range movement is 1.25 times the walking speed of a player, about 5.4 blocks per second
+     * for a vanilla spider. The modifier is derived from the speed baseline, so a slower spider
      * such as the guard stays proportionally slower.
      */
     private static final double MELEE_SPEED_MODIFIER =
-            1.25D * PLAYER_FASTEST_SPEED / (GuardSpider.BASE_SPEED * 20.0D);
+            1.25D * PLAYER_WALK_SPEED / (GuardSpider.BASE_SPEED * 20.0D);
 
     /** Squared distance at which the attack lands, measured between the hitbox centres. */
     private static final double ATTACK_REACH_SQR = 4.0D;
