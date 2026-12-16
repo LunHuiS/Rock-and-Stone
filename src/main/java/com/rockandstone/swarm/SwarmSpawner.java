@@ -97,12 +97,6 @@ public final class SwarmSpawner
         int patchesMin = RockAndStoneConfig.PATCHES_MIN.get();
         int patchesMax = Math.max(patchesMin, RockAndStoneConfig.PATCHES_MAX.get());
         int requestedPatches = patchesMin + random.nextInt(patchesMax - patchesMin + 1);
-        // A bigger budget has to reach the patch count as well, otherwise a huge swarm only packs the
-        // same few patches tighter instead of covering a wider area.
-        if (weightMultiplier > 1.0D)
-        {
-            requestedPatches = Math.max(patchesMin, (int) Math.round(requestedPatches * weightMultiplier));
-        }
         int affordablePatches = (int) Math.floor(totalWeight / RockAndStoneConfig.MIN_WEIGHT_PER_PATCH.get());
         int patchCount = Math.min(requestedPatches, Math.min(affordablePatches, capLeft));
         if (patchCount <= 0)
