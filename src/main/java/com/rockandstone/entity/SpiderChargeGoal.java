@@ -94,6 +94,12 @@ public class SpiderChargeGoal extends Goal
     /** Ticks without getting closer to the target before the mob tries the ceiling route. */
     private static final int STALL_TICKS = 20;
 
+    /** Ticks without getting closer before the mob tries to walk out of a tight spot (ten seconds). */
+    private static final int UNSTICK_TICKS = 200;
+
+    /** Ticks the detour direction is followed before the chase is resumed. */
+    private static final int UNSTICK_DURATION_TICKS = 40;
+
     /** How far above the mob a ceiling is searched for the ceiling route. */
     private static final int CEILING_SEARCH_HEIGHT = 6;
 
@@ -195,6 +201,8 @@ public class SpiderChargeGoal extends Goal
     private int chargeTicks;
     private int attackCooldown;
     private double currentSpeedModifier;
+    private int unstickTicks;
+    private Vec3 unstickDirection = Vec3.ZERO;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -280,6 +288,8 @@ public class SpiderChargeGoal extends Goal
         this.leapCooldown = 0;
         this.chargeTicks = 0;
         this.attackCooldown = 0;
+        this.unstickTicks = 0;
+        this.unstickDirection = Vec3.ZERO;
         this.hazards.clear();
         this.fearRefresh = FEAR_REFRESH_TICKS;
         this.mob.getNavigation().stop();
@@ -436,8 +446,22 @@ public class SpiderChargeGoal extends Goal
 
         // The straight way to the target along the surface, used both for chasing and for a charge.
         Vec3 shortest = tangent.normalize();
+        if (this.chargeTicks == 0 && this.unstickTicks == 0 && this.stallTicks > UNSTICK_TICKS)
+        {
+            // No progress for ten seconds: walk out of the spot along another axis first.
+            this.startUnstick(shortest, normal);
+        }
+
         Vec3 direction = shortest;
-        if (this.chargeTicks == 0)
+        if (this.chargeTicks == 0 && this.unstickTicks > 0)
+        {
+            this.unstickTicks--;
+            Vec3 along = this.unstickDirection.subtract(normal.scale(this.unstickDirection.dot(normal)));
+            direction = along.lengthSqr() > 1.0E-6D ? along.normalize() : shortest;
+            // The detour moves away from the target on purpose, so it must not count as a stall.
+            this.stallTicks = 0;
+        }
+        else if (this.chargeTicks == 0)
         {
             if (surface.getAxis().isHorizontal() && this.shouldClimbCeiling(toTarget, normal))
             {
@@ -488,6 +512,24 @@ public class SpiderChargeGoal extends Goal
         this.mob.setDeltaMovement(motion);
 
         this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+    }
+
+    /**
+     * Picks a direction along the surface that is perpendicular to the way to the target, so a mob
+     * that is stuck in a tight spot walks out of it sideways and then chases again. The side is
+     * random, a mob that keeps getting stuck tries both over time.
+     */
+    private void startUnstick(Vec3 shortest, Vec3 normal)
+    {
+        Vec3 side = normal.cross(shortest);
+        if (side.lengthSqr() < 1.0E-6D)
+        {
+            side = shortest.reverse();
+        }
+        side = side.normalize();
+        this.unstickDirection = this.mob.getRandom().nextBoolean() ? side : side.reverse();
+        this.unstickTicks = UNSTICK_DURATION_TICKS;
+        this.stallTicks = 0;
     }
 
     /**
