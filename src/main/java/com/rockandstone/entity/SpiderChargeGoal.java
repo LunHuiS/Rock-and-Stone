@@ -10,6 +10,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -54,6 +55,24 @@ public class SpiderChargeGoal extends Goal
 
     /** Fraction of the hitbox width that is cut away on each side when probing the floor. */
     private static final double FLOOR_FOOTPRINT_INSET = 0.25D;
+
+    /** Shortest distance at which a small unit leaps at its target. */
+    private static final double LEAP_MIN_DISTANCE_SQR = 4.0D;
+
+    /** Longest distance at which a small unit leaps at its target. */
+    private static final double LEAP_MAX_DISTANCE_SQR = 16.0D;
+
+    /** Upward impulse of a leap. */
+    private static final double LEAP_UPWARD_SPEED = 0.42D;
+
+    /** Horizontal speed of a leap. */
+    private static final double LEAP_HORIZONTAL_SPEED = 0.4D;
+
+    /** Ticks the ballistic leap owns the movement, so the hop is not flattened by the surface glue. */
+    private static final int LEAP_TICKS = 10;
+
+    /** Ticks before the unit may leap again. */
+    private static final int LEAP_COOLDOWN_TICKS = 30;
 
     /** Ticks without getting closer to the target before the mob tries the ceiling route. */
     private static final int STALL_TICKS = 20;
@@ -134,14 +153,18 @@ public class SpiderChargeGoal extends Goal
     private BlockPos escapeTarget;
     private BlockPos waterTarget;
     private boolean waterSearched;
+    private final SwarmUnitTier tier;
+    private int leapTicks;
+    private int leapCooldown;
 
     /**
-     * @param mob           the spider the goal belongs to
+     * @param mob           the unit the goal belongs to
      * @param speedModifier multiplier applied to the movement speed attribute
      */
-    public SpiderChargeGoal(Mob mob, double speedModifier)
+    public SpiderChargeGoal(Spider mob, double speedModifier)
     {
         this.mob = mob;
+        this.tier = SwarmUnitTier.of(mob);
         this.speedModifier = speedModifier;
         this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
@@ -208,6 +231,8 @@ public class SpiderChargeGoal extends Goal
         this.escapeTarget = null;
         this.waterTarget = null;
         this.waterSearched = false;
+        this.leapTicks = 0;
+        this.leapCooldown = 0;
         this.mob.getNavigation().stop();
     }
 
@@ -228,8 +253,8 @@ public class SpiderChargeGoal extends Goal
         this.mob.getNavigation().stop();
         // Keep the vanilla move control quiet: its forward push would drag the mob off the surface.
         this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
-        // Never jump: the move control and a leftover jump flag would lift the mob off the surface.
-        if (!this.mob.isInWater() && !this.mob.isInLava())
+        // Medium units never jump: the move control would lift them off the surface.
+        if (!this.tier.leaps() && !this.mob.isInWater() && !this.mob.isInLava())
         {
             this.mob.setJumping(false);
         }
@@ -259,6 +284,13 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
+        if (this.leapTicks > 0)
+        {
+            // Airborne after a leap: the ballistic hop owns the movement until the unit lands.
+            this.leapTicks--;
+            return;
+        }
+
         if (this.ceilingBias > 0)
         {
             this.ceilingBias--;
@@ -277,6 +309,15 @@ public class SpiderChargeGoal extends Goal
             this.stallTicks++;
         }
         this.lastDistanceSqr = distanceSqr;
+
+        if (this.leapCooldown > 0)
+        {
+            this.leapCooldown--;
+        }
+        if (this.tryLeap(toTarget, distanceSqr))
+        {
+            return;
+        }
 
         Direction surface = this.findSurface(toTarget);
         if (surface == null)
@@ -360,6 +401,45 @@ public class SpiderChargeGoal extends Goal
             this.mob.yBodyRot = yaw;
         }
         this.mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+    }
+
+    /**
+     * Small units leap at a target that is two to four blocks away. The hop is a real ballistic jump
+     * instead of a glued surface slide, so {@link #tick()} leaves the movement alone while it lasts.
+     *
+     * @return {@code true} when a leap was started
+     */
+    private boolean tryLeap(Vec3 toTarget, double distanceSqr)
+    {
+        if (!this.tier.leaps() || this.leapCooldown > 0 || !this.mob.onGround())
+        {
+            return false;
+        }
+        if (distanceSqr < LEAP_MIN_DISTANCE_SQR || distanceSqr > LEAP_MAX_DISTANCE_SQR)
+        {
+            return false;
+        }
+
+        Vec3 horizontal = new Vec3(toTarget.x, 0.0D, toTarget.z);
+        if (horizontal.lengthSqr() < 1.0E-4D)
+        {
+            return false;
+        }
+
+        horizontal = horizontal.normalize().scale(LEAP_HORIZONTAL_SPEED);
+        this.mob.setNoGravity(false);
+        this.grip = null;
+        this.mob.setZza(0.0F);
+        this.mob.setXxa(0.0F);
+        this.mob.setSpeed(0.0F);
+        this.mob.setDeltaMovement(horizontal.x, LEAP_UPWARD_SPEED, horizontal.z);
+        this.leapTicks = LEAP_TICKS;
+        this.leapCooldown = LEAP_COOLDOWN_TICKS;
+
+        float yaw = (float) (Mth.atan2(horizontal.z, horizontal.x) * (180.0D / Math.PI)) - 90.0F;
+        this.mob.setYRot(yaw);
+        this.mob.yBodyRot = yaw;
+        return true;
     }
 
     /**

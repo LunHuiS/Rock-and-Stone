@@ -3,6 +3,7 @@ package com.rockandstone.event;
 import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
+import com.rockandstone.entity.SwarmUnitTier;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -85,9 +86,12 @@ public final class SpiderTraitHandler
             spider.targetSelector.addGoal(SENSE_GOAL_PRIORITY, new SwarmSenseGoal(spider));
         }
 
-        // Vanilla spiders leap at their target, which lets them skip whole stairs. A spider that crawls
-        // along the blocks must never leave the surface, so the leap goal is dropped.
-        spider.goalSelector.removeAllGoals(goal -> goal instanceof LeapAtTargetGoal);
+        // Only medium units lose the leap: a spider that walks down stairs must follow the blocks,
+        // while a small cave spider is light enough to hop at its target.
+        if (!SwarmUnitTier.of(spider).leaps())
+        {
+            spider.goalSelector.removeAllGoals(goal -> goal instanceof LeapAtTargetGoal);
+        }
     }
 
     /**

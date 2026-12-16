@@ -1,6 +1,7 @@
 package com.rockandstone.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.rockandstone.entity.SwarmUnitTier;
 import net.minecraft.client.model.SpiderModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -26,7 +27,8 @@ public class SwarmCaveSpiderRenderer extends MobRenderer<CaveSpider, SpiderModel
     @Override
     protected void scale(CaveSpider entity, PoseStack poseStack, float partialTicks)
     {
-        poseStack.scale(0.7F, 0.7F, 0.7F);
+        float scale = SwarmUnitTier.of(entity).modelScale();
+        poseStack.scale(scale, scale, scale);
     }
 
     @Override
