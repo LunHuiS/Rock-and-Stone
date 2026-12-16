@@ -67,11 +67,14 @@
 | 每波预算 W | 8 ~ 12（每波独立 roll） |
 | 蜘蛛权重 | 1.0 / 只 |
 | 洞穴蜘蛛权重 | 0.5 / 只 |
-| 玩家加成 | `W_final = W × (1 + 0.25 × (N-1))`，封顶 ×1.75（N = 120 格内含自己的玩家数） |
+| 护卫蜘蛛权重 | 1.5 / 只 |
+| 类型选择 | 三种单位等概率（各 1/3），权重只用于消耗预算 |
+| 玩家加成 | `W_final = W × (1 + 0.25 × (N-1))`，封顶 ×1.75（N = 128 格内含自己的玩家数） |
 | 同屏上限 | 虫潮存活蜘蛛 ≤ 64 只 |
 | 自然刷怪 | 虫潮期间，锚点 120 格内停止自然刷怪 |
 
 > 权重换算：W=12 → 20 洞穴蜘蛛(10) + 2 蜘蛛(2) = 12。
+> 预算不够支付 roll 到的单位时，自动降级为当前最便宜的单位；最便宜的也付不起才收尾。
 
 ---
 
@@ -86,14 +89,15 @@
 | 片间最小间距 | ≥ 16 格 |
 | 视野要求 | 至少 1 片在玩家视野外；找不到则降级为任意合法点 |
 | 生成时限 | 全部在 10 秒内出完；**出完后**才开始波次间隔计时 |
-| 生成点校验 | **必须站在方块上**：脚下方块顶面坚实（`isFaceSturdy(UP)`），且单位碰撞箱 XYZ 三轴全无碰撞（蜘蛛 1.4×0.9 需 2 格宽通道；洞穴蜘蛛 0.7×0.5 一格通道即可）；不允许浮空生成 |
-| 距离约束 | 距锚点 > 8 格 且 ≤ 120 格 |
+| 生成点校验 | **必须附着在方块上**，分两种支撑各占 1/2 概率：<br>① 地面：脚下方块顶面坚实（`isFaceSturdy(UP)`），碰撞箱底面贴方块顶；<br>② 天花板：上方方块底面坚实（`isFaceSturdy(DOWN)`），碰撞箱顶面贴天花板底面（蜘蛛 0.9 高 → y+0.1），由 `SpiderIdleGripGoal` 关重力贴住。<br>两种情况都要求单位碰撞箱 XYZ 三轴无碰撞（蜘蛛 1.4×0.9 需 2 格宽通道；洞穴蜘蛛 0.7×0.5 一格通道即可）；首选支撑找不到时自动尝试另一种 |
+| 距离约束 | 距锚点 > 4 格 且 ≤ 128 格 |
 | 区块 | 生成点所在区块未加载则跳过 |
 | 预算不足 | 找不到合法点时，剩余预算丢弃 |
 
 ### 粒子预警
 - 仅虫潮怪：生成前 **2 秒**在该点出现粒子
 - 颜色三种随机：黑、灰、黑+灰混合（`minecraft:dust`）
+- 浓度：每批 30 颗，颗粒尺寸 1.3，散布 0.45 / 0.5 / 0.45
 
 ---
 
@@ -101,10 +105,10 @@
 
 | 项 | 规则 |
 |---|---|
-| 波数 | 2 ~ 4 波（随机） |
+| 波数 | 3 ~ 5 波（随机） |
 | 每波预算 | 各自独立 roll 8 ~ 12（再乘玩家加成） |
 | 波间隔 | 20 秒（从上一波生成完成起算） |
-| 加速 | 本波剩余存活 < 初始 25%（且至少剩 1 只）→ 间隔缩为 20%（4 秒） |
+| 加速 | 本波剩余存活 < 初始 25%（且至少剩 1 只）→ 间隔缩为 25%（5 秒） |
 | 结束播报 | 最后一波开始时触发 |
 | 强制结束 | 最后一波开始后 180 秒（`finalWaveTimeoutSeconds`）虫潮直接结束，存活个体不再计入事件 |
 | 个体存续 | 虫潮蜘蛛**不设** persistent，事件结束后可自然消失 |
@@ -144,8 +148,8 @@
 | 攻击 AI | 距离 ≤ 16 格：原版 AI |
 | 注入方式 | `EntityJoinLevelEvent` 动态注入 ChargeGoal（不用 Mixin） |
 | 优先级 | ChargeGoal 设最高（priority 0），远距时压制原版近战 Goal |
-| 仇恨范围 | `Attributes.FOLLOW_RANGE` 提升至 120 格（原版个体同样生效），避免远距离丢失目标 |
-| 感应 AI | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`：120 格内玩家隔墙也能被发现，不受光照 / 昼夜 / 虫潮状态影响，始终优先锁定最近玩家 |
+| 仇恨范围 | `Attributes.FOLLOW_RANGE` 提升至 128 格（原版个体同样生效），避免远距离丢失目标 |
+| 感应 AI | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`：128 格内玩家隔墙也能被发现，不受光照 / 昼夜 / 虫潮状态影响，始终优先锁定最近玩家 |
 | 摔落免疫 | 两种原版蜘蛛免疫摔落伤害（虫潮常在洞顶生成） |
 | 虫潮蜘蛛 | 同样具备该 AI；打标签 `rockandstone_swarm` 用于统计；设 persistent 不自然消失 |
 
@@ -202,25 +206,26 @@ weightBudgetMin = 8.0
 weightBudgetMax = 12.0
 spiderWeight = 1.0
 caveSpiderWeight = 0.5
+guardSpiderWeight = 1.5
 patchesMin = 2
 patchesMax = 4
 patchSpreadBlocks = 4
 patchMinDistance = 16
 minWeightPerPatch = 4.0
 spawnWindowSeconds = 10
-minDistanceFromPlayer = 8
-maxDistanceFromPlayer = 120
+minDistanceFromPlayer = 4
+maxDistanceFromPlayer = 128
 playerBonusPerExtra = 0.25
 playerBonusCap = 1.75
 sameScreenCap = 64
 particleLeadSeconds = 2
 
 [waves]
-wavesMin = 2
-wavesMax = 4
+wavesMin = 3
+wavesMax = 5
 waveIntervalSeconds = 20
 waveClearThresholdPercent = 25
-waveIntervalShortenPercent = 20
+waveIntervalShortenPercent = 25
 finalWaveTimeoutSeconds = 180
 
 [commands]
@@ -236,7 +241,7 @@ permissionLevel = 2
 | 配置 | `config/RockAndStoneConfig.java` | ForgeConfigSpec |
 | AI 注入 | `entity/SpiderChargeGoal.java` + `event/EntityJoinHandler.java` | ChargeGoal + 事件注入 |
 | 虫潮管理 | `swarm/SwarmManager.java` | 状态机、计时、判定、锚点、波次 |
-| 分片生成 | `swarm/SwarmSpawner.java` | 分片、3×3×2 校验、粒子预警 |
+| 分片生成 | `swarm/SwarmSpawner.java` | 分片、地面/天花板 1:1 落点校验、粒子预警 |
 | 播报 | `swarm/SwarmBroadcast.java` | ActionBar 逐字 |
 | 命令 | `command/DeepRockCommand.java` | `/ras wave start\|end\|status` |
 | 自然刷怪抑制 | `event/NaturalSpawnHandler.java` | MobSpawnEvent.CheckSpawn |

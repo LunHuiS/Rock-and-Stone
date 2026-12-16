@@ -42,7 +42,7 @@ com.rockandstone
 ├─ entity/
 │   ├─ SpiderChargeGoal       冲锋/贴面移动/岩浆恐惧/天花板路线
 │   ├─ SpiderIdleGripGoal     无仇恨时的贴面待机
-│   ├─ SwarmSenseGoal         120 格隔墙索敌
+│   ├─ SwarmSenseGoal         128 格隔墙索敌
 │   ├─ SpiderFacing           朝向唯一来源
 │   ├─ SurfaceProbe           方块表面探测工具
 │   ├─ GuardSpider            护卫蜘蛛实体
@@ -69,7 +69,7 @@ com.rockandstone
 | 冲锋 AI | 距离 > 2.5 格进入冲锋，贴着方块表面爬行；1.5 格/秒吸附 | `SpiderChargeGoal` |
 | 冲锋速度 | `MOVEMENT_SPEED 0.3 × 1.8 ≈ 10.8 格/秒`（疾跑跳的 1.5 倍） | `SpiderTraitHandler.CHARGE_SPEED_MODIFIER` |
 | 距敌 2.5 格内 | 交回原版近战 | `SpiderChargeGoal.DROP_DISTANCE_SQR` |
-| 仇恨范围 | `FOLLOW_RANGE` = 120 | `SpiderTraitHandler.AGGRO_RANGE` |
+| 仇恨范围 | `FOLLOW_RANGE` = 128 | `SpiderTraitHandler.AGGRO_RANGE` |
 | 隔墙索敌 | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`，不受光照/昼夜影响 | `SwarmSenseGoal` |
 | 摔落免疫 | 取消 `LivingFallEvent` | `SpiderTraitHandler` |
 | 击退免疫 | 取消 `LivingKnockBackEvent` | 同上 |
@@ -110,18 +110,21 @@ com.rockandstone
 | 项 | 值（默认） |
 |---|---|
 | 每波预算 | 8 ~ 12（`weightBudgetMin/Max`） |
-| 蜘蛛 / 洞穴蜘蛛 | 1.0 / 0.5 |
+| 蜘蛛 / 洞穴蜘蛛 / 护卫蜘蛛 | 1.0 / 0.5 / 1.5（权重只消耗预算，三型等概率各 1/3） |
 | 玩家加成 | `×(1 + 0.25 × (N-1))`，封顶 1.75 |
 | 同屏上限 | 64（`sameScreenCap`） |
 | 分片数 | `min(随机 2~4, floor(W/4))`，片间 ≥ 16 格，片内散布 4×4 |
 | 每片最低权重 | 4 |
 | 生成窗口 | 10 秒内出完（`spawnWindowSeconds`） |
-| 距离 | 距锚点 8 ~ 120 格 |
-| 预警粒子 | 生成前 2 秒，黑/灰/混合 dust |
+| 距离 | 距锚点 4 ~ 128 格 |
+| 预警粒子 | 生成前 2 秒，黑/灰/混合 dust，每批 30 颗、尺寸 1.3 |
 
-**生成点校验（`SwarmSpawner.canSpawnAt`，最近一版）**
+**生成点校验（`SwarmSpawner.spawnPositionAt`，最近一版）**
 
-1. 脚下方块必须 `isFaceSturdy(UP)` —— 不允许浮空生成；
+1. 必须附着方块，地面 / 天花板各 1/2 概率：
+   - 地面：脚下方块 `isFaceSturdy(UP)`，碰撞箱底面贴方块顶；
+   - 天花板：上方方块 `isFaceSturdy(DOWN)`，碰撞箱顶面贴天花板底面（蜘蛛 0.9 高 → y+0.1），由 `SpiderIdleGripGoal` 关重力贴住；
+   - 首选支撑找不到时自动尝试另一种；
 2. 该单位自身碰撞箱（`type.getDimensions()`）在 XYZ 三轴无碰撞：
    - 蜘蛛 1.4×0.9 → 需要 2 格宽通道；
    - 洞穴蜘蛛 0.7×0.5 → 一格通道即可。
@@ -130,9 +133,9 @@ com.rockandstone
 
 | 项 | 值 |
 |---|---|
-| 波数 | 2 ~ 4（`wavesMin/Max`） |
+| 波数 | 3 ~ 5（`wavesMin/Max`） |
 | 波间隔 | 20 秒（`waveIntervalSeconds`），从上一波生成完成起算 |
-| 加速 | 本波存活 < 25% 时，间隔缩为 20%（4 秒） |
+| 加速 | 本波存活 < 25% 时，间隔缩为 25%（5 秒） |
 | 强制结束 | 最后一波开始后 180 秒（`finalWaveTimeoutSeconds`） |
 | 个体存续 | 虫潮蜘蛛不设 persistent，事件结束后可自然消失 |
 
@@ -149,11 +152,12 @@ com.rockandstone
 [timing]  minUndergroundSeconds=180 firstJudgeDelaySeconds=60 judgeIntervalSeconds=60 scanIntervalSeconds=10
 [probability] base=1.25 oneSwarmPerGameDay=true cooldownSeconds=600
 [spawn]   weightBudgetMin=8.0 weightBudgetMax=12.0 spiderWeight=1.0 caveSpiderWeight=0.5
+          guardSpiderWeight=1.5
           patchesMin=2 patchesMax=4 patchSpreadBlocks=4 patchMinDistance=16 minWeightPerPatch=4.0
-          spawnWindowSeconds=10 minDistanceFromPlayer=8 maxDistanceFromPlayer=120
+          spawnWindowSeconds=10 minDistanceFromPlayer=4 maxDistanceFromPlayer=128
           playerBonusPerExtra=0.25 playerBonusCap=1.75 sameScreenCap=64 particleLeadSeconds=2
-[waves]   wavesMin=2 wavesMax=4 waveIntervalSeconds=20 waveClearThresholdPercent=25
-          waveIntervalShortenPercent=20 finalWaveTimeoutSeconds=180
+[waves]   wavesMin=3 wavesMax=5 waveIntervalSeconds=20 waveClearThresholdPercent=25
+          waveIntervalShortenPercent=25 finalWaveTimeoutSeconds=180
 [commands] permissionLevel=2
 ```
 
@@ -171,7 +175,7 @@ com.rockandstone
 | 碰撞箱 | 1.4 × 0.9（底盘照抄原版） |
 | 刷怪蛋 | `rockandstone:guard_spider_spawn_egg`，创造页「刷怪蛋」 |
 | 掉落 | 线 2~6（抢夺 +0~2）、蜘蛛眼 0~2（抢夺 +0~1） |
-| 生成 | 目前只有刷怪蛋，**未进入虫潮权重表** |
+| 生成 | 刷怪蛋 + 虫潮（权重 1.5，与蜘蛛/洞穴蜘蛛等概率） |
 
 ### 5.2 护甲规则
 
@@ -235,14 +239,14 @@ src/main/resources
 | 各部位护甲损失 | `entity/GuardSpiderPart.Armor` 的构造参数 |
 | 部位盒范围 / 命中容差 | `entity/GuardSpiderPart.java` / `GuardSpiderHitbox.PICK_INFLATE` |
 | 甲片几何、UV、贴图 | `client/GuardSpiderModel.createBodyLayer()` + 两张 png |
-| 护卫蜘蛛是否进虫潮 | `swarm/SwarmSpawner`（目前只按 `spider` / `cave_spider` 两种生成） |
+| 护卫蜘蛛进虫潮的权重 / 类型概率 | `swarm/SwarmSpawner.startWave()` 的类型列表 + `[spawn] guardSpiderWeight` |
 | 播报台词 | `lang/*.json` |
 
 ---
 
 ## 8. 已知取舍 / 待办
 
-1. 护卫蜘蛛没有进入虫潮权重表，只在创造模式刷怪蛋里；要进虫潮需在 `SwarmSpawner` 加权重与类型选择。
+1. 虫潮三种单位等概率（各 1/3），权重只用来消耗预算；若想让护卫蜘蛛更稀有，改 `startWave()` 的类型列表即可。
 2. 护卫蜘蛛的护甲属性会被 Jade 取整显示（2.5 → 2），属显示行为，不是数值问题。
 3. 部位命中在「贴墙且完全静止」时用的是偏航方向而非实际移动方向，极端情况下前后判定可能偏差。
 4. 原版蜘蛛的护甲 1.0 只走 `Attributes.ARMOR`，没有部位概念。

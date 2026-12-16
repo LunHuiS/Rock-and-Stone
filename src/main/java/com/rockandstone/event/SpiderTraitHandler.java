@@ -25,8 +25,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
  * {@code minecraft:cave_spider}).
  * <ul>
  *     <li>charge AI, injected through {@link EntityJoinLevelEvent} instead of a Mixin</li>
- *     <li>follow range widened to 120 blocks so that a swarm does not lose its target</li>
- *     <li>sensing AI: players within 120 blocks are detected through walls, independent of light
+ *     <li>follow range widened to 128 blocks so that a swarm does not lose its target</li>
+ *     <li>sensing AI: players within 128 blocks are detected through walls, independent of light
  *     level, daytime and swarm state</li>
  *     <li>fall damage immunity</li>
  *     <li>knockback immunity, so a spider is never knocked off the surface it clings to</li>
@@ -51,7 +51,7 @@ public final class SpiderTraitHandler
     private static final int SENSE_GOAL_PRIORITY = 0;
 
     /** Vanilla spiders only follow their target for 16 blocks, far too short for a swarm charge. */
-    private static final double AGGRO_RANGE = 120.0D;
+    private static final double AGGRO_RANGE = 128.0D;
 
     /** Armour of a regular spider. Cave spiders stay unarmoured, the guard brings its own value. */
     private static final double SPIDER_ARMOR = 1.0D;

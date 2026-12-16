@@ -1,6 +1,7 @@
 package com.rockandstone.swarm;
 
 import com.rockandstone.config.RockAndStoneConfig;
+import com.rockandstone.registry.ModEntities;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -12,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.phys.AABB;
@@ -29,8 +31,8 @@ public final class SwarmSpawner
 {
     private static final Vector3f PARTICLE_BLACK = new Vector3f(0.02F, 0.02F, 0.02F);
     private static final Vector3f PARTICLE_GRAY = new Vector3f(0.35F, 0.35F, 0.35F);
-    private static final float PARTICLE_SCALE = 1.0F;
-    private static final int PARTICLE_COUNT = 12;
+    private static final float PARTICLE_SCALE = 1.3F;
+    private static final int PARTICLE_COUNT = 30;
 
     /** Particle modes: black only, gray only, black and gray mixed. */
     private static final int MODE_BLACK = 0;
@@ -96,9 +98,11 @@ public final class SwarmSpawner
             return 0;
         }
 
-        double spiderWeight = RockAndStoneConfig.SPIDER_WEIGHT.get();
-        double caveSpiderWeight = RockAndStoneConfig.CAVE_SPIDER_WEIGHT.get();
-        double cheapest = Math.min(spiderWeight, caveSpiderWeight);
+        List<CreatureWeight> weights = List.of(
+                new CreatureWeight(EntityType.SPIDER, RockAndStoneConfig.SPIDER_WEIGHT.get()),
+                new CreatureWeight(EntityType.CAVE_SPIDER, RockAndStoneConfig.CAVE_SPIDER_WEIGHT.get()),
+                new CreatureWeight(ModEntities.GUARD_SPIDER.get(), RockAndStoneConfig.GUARD_SPIDER_WEIGHT.get()));
+        double cheapest = weights.stream().mapToDouble(CreatureWeight::weight).min().orElse(1.0D);
         long spawnWindowTicks = RockAndStoneConfig.SPAWN_WINDOW_SECONDS.get() * 20L;
         long now = level.getGameTime();
 
@@ -123,22 +127,26 @@ public final class SwarmSpawner
             double spent = 0.0D;
             while (spent < share - EPSILON && plannedCount < capLeft && remaining > EPSILON)
             {
-                boolean caveSpider = random.nextBoolean();
-                double cost = caveSpider ? caveSpiderWeight : spiderWeight;
-                if (cost > share - spent + EPSILON)
+                CreatureWeight pick = weights.get(random.nextInt(weights.size()));
+                if (pick.weight() > share - spent + EPSILON)
                 {
-                    caveSpider = !caveSpider;
-                    cost = caveSpider ? caveSpiderWeight : spiderWeight;
-                    if (cost > share - spent + EPSILON)
+                    // The roll does not fit into the rest of this patch, spend it on the cheapest unit.
+                    pick = cheapest(weights);
+                    if (pick.weight() > share - spent + EPSILON)
                     {
                         break;
                     }
                 }
 
-                Vec3 position = findSpawnPosition(level, patchCenters.get(index),
-                        caveSpider ? EntityType.CAVE_SPIDER : EntityType.SPIDER, random);
-                spent += cost;
-                remaining -= cost;
+                boolean ceiling = random.nextBoolean();
+                Vec3 position = findSpawnPosition(level, patchCenters.get(index), pick.type(), ceiling, random);
+                if (position == null)
+                {
+                    // No support of the requested kind here, try the other one before giving up.
+                    position = findSpawnPosition(level, patchCenters.get(index), pick.type(), !ceiling, random);
+                }
+                spent += pick.weight();
+                remaining -= pick.weight();
 
                 if (position == null)
                 {
@@ -148,7 +156,7 @@ public final class SwarmSpawner
 
                 long spawnTick = now + random.nextInt((int) Math.max(1L, spawnWindowTicks));
                 int particleMode = random.nextInt(3);
-                this.planned.add(new PlannedSpawn(spawnTick, position, caveSpider, particleMode));
+                this.planned.add(new PlannedSpawn(spawnTick, position, pick.type(), particleMode));
                 plannedCount++;
             }
         }
@@ -197,19 +205,18 @@ public final class SwarmSpawner
         if (spawn.particleMode == MODE_BLACK || spawn.particleMode == MODE_MIXED)
         {
             level.sendParticles(new DustParticleOptions(PARTICLE_BLACK, PARTICLE_SCALE),
-                    x, y, z, PARTICLE_COUNT, 0.3D, 0.4D, 0.3D, 0.0D);
+                    x, y, z, PARTICLE_COUNT, 0.45D, 0.5D, 0.45D, 0.0D);
         }
         if (spawn.particleMode == MODE_GRAY || spawn.particleMode == MODE_MIXED)
         {
             level.sendParticles(new DustParticleOptions(PARTICLE_GRAY, PARTICLE_SCALE),
-                    x, y, z, PARTICLE_COUNT, 0.3D, 0.4D, 0.3D, 0.0D);
+                    x, y, z, PARTICLE_COUNT, 0.45D, 0.5D, 0.45D, 0.0D);
         }
     }
 
     private void spawnCreature(ServerLevel level, PlannedSpawn spawn)
     {
-        EntityType<? extends Spider> type = spawn.caveSpider ? EntityType.CAVE_SPIDER : EntityType.SPIDER;
-        Spider spider = type.create(level);
+        Spider spider = spawn.type.create(level);
         if (spider == null)
         {
             return;
@@ -294,21 +301,27 @@ public final class SwarmSpawner
         {
             int y = baseY + (offset % 2 == 0 ? offset / 2 : -(offset + 1) / 2);
             BlockPos pos = BlockPos.containing(x, y, z);
-            if (!canSpawnAt(level, pos, EntityType.CAVE_SPIDER))
+            Vec3 point = spawnPositionAt(level, pos, EntityType.CAVE_SPIDER, false);
+            if (point == null)
+            {
+                point = spawnPositionAt(level, pos, EntityType.CAVE_SPIDER, true);
+            }
+            if (point == null)
             {
                 continue;
             }
-            return Vec3.atBottomCenterOf(pos);
+            return point;
         }
 
         return null;
     }
 
     /**
+     * @param ceiling {@code true} to hang under a ceiling instead of standing on a floor
      * @return a legal position inside the patch spread, or {@code null} when none was found
      */
     private Vec3 findSpawnPosition(ServerLevel level, Vec3 patchCenter, EntityType<? extends Spider> type,
-                                   RandomSource random)
+                                   boolean ceiling, RandomSource random)
     {
         int spread = RockAndStoneConfig.PATCH_SPREAD_BLOCKS.get();
         int radius = spread / 2;
@@ -319,37 +332,56 @@ public final class SwarmSpawner
             int z = Mth.floor(patchCenter.z) + random.nextInt(spread + 1) - radius;
             int y = Mth.floor(patchCenter.y) + random.nextInt(5) - 2;
 
-            BlockPos pos = new BlockPos(x, y, z);
-            if (!canSpawnAt(level, pos, type))
+            Vec3 position = spawnPositionAt(level, new BlockPos(x, y, z), type, ceiling);
+            if (position != null)
             {
-                continue;
+                return position;
             }
-            return Vec3.atBottomCenterOf(pos);
         }
 
         return null;
     }
 
     /**
-     * A creature is spawned standing on a block, never floating in a cave, so the block below has to
-     * carry a solid top face. The whole hitbox of the creature has to be free as well: the footprint
-     * of a spider needs two blocks of width while a cave spider still fits a single block tunnel.
+     * A creature is always attached to a block, either standing on a floor or hanging under a ceiling,
+     * so it never appears floating in the middle of a cave. The whole hitbox of the creature has to be
+     * free as well: the footprint of a spider needs two blocks of width while a cave spider still fits
+     * a single block tunnel.
+     *
+     * @param ceiling {@code true} to look for a solid ceiling above the position instead of a floor below
+     * @return the bottom center of the hitbox, or {@code null} when the position does not fit
      */
-    private boolean canSpawnAt(ServerLevel level, BlockPos pos, EntityType<? extends Spider> type)
+    private Vec3 spawnPositionAt(ServerLevel level, BlockPos pos, EntityType<? extends Spider> type, boolean ceiling)
     {
         if (!level.hasChunkAt(pos))
         {
-            return false;
+            return null;
         }
 
-        BlockPos below = pos.below();
-        if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP))
+        EntityDimensions dimensions = type.getDimensions();
+        double y;
+        if (ceiling)
         {
-            return false;
+            BlockPos above = pos.above();
+            if (!level.getBlockState(above).isFaceSturdy(level, above, Direction.DOWN))
+            {
+                return null;
+            }
+            y = pos.getY() + 1.0D - dimensions.height;
+        }
+        else
+        {
+            BlockPos below = pos.below();
+            if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP))
+            {
+                return null;
+            }
+            y = pos.getY();
         }
 
-        AABB box = type.getDimensions().makeBoundingBox(Vec3.atBottomCenterOf(pos));
-        return level.noCollision(null, box);
+        Vec3 position = new Vec3(pos.getX() + 0.5D, y, pos.getZ() + 0.5D);
+        AABB box = dimensions.makeBoundingBox(position);
+        return level.noCollision(null, box) ? position : null;
     }
 
     private boolean isTooClose(Vec3 candidate, List<Vec3> existing, double minDistance)
@@ -390,19 +422,37 @@ public final class SwarmSpawner
         return Math.max(1, count);
     }
 
+    /** One swarm creature type together with its weight cost. */
+    private record CreatureWeight(EntityType<? extends Spider> type, double weight)
+    {
+    }
+
+    private static CreatureWeight cheapest(List<CreatureWeight> weights)
+    {
+        CreatureWeight cheapest = weights.get(0);
+        for (CreatureWeight weight : weights)
+        {
+            if (weight.weight() < cheapest.weight())
+            {
+                cheapest = weight;
+            }
+        }
+        return cheapest;
+    }
+
     private static final class PlannedSpawn
     {
         private final long spawnTick;
         private final Vec3 position;
-        private final boolean caveSpider;
+        private final EntityType<? extends Spider> type;
         private final int particleMode;
         private boolean particlesSent;
 
-        private PlannedSpawn(long spawnTick, Vec3 position, boolean caveSpider, int particleMode)
+        private PlannedSpawn(long spawnTick, Vec3 position, EntityType<? extends Spider> type, int particleMode)
         {
             this.spawnTick = spawnTick;
             this.position = position;
-            this.caveSpider = caveSpider;
+            this.type = type;
             this.particleMode = particleMode;
         }
     }

@@ -34,6 +34,7 @@ public final class RockAndStoneConfig
     public static final ForgeConfigSpec.DoubleValue WEIGHT_BUDGET_MAX;
     public static final ForgeConfigSpec.DoubleValue SPIDER_WEIGHT;
     public static final ForgeConfigSpec.DoubleValue CAVE_SPIDER_WEIGHT;
+    public static final ForgeConfigSpec.DoubleValue GUARD_SPIDER_WEIGHT;
     public static final ForgeConfigSpec.IntValue PATCHES_MIN;
     public static final ForgeConfigSpec.IntValue PATCHES_MAX;
     public static final ForgeConfigSpec.IntValue PATCH_SPREAD_BLOCKS;
@@ -120,6 +121,9 @@ public final class RockAndStoneConfig
         CAVE_SPIDER_WEIGHT = builder
                 .comment("Weight cost of one cave spider.")
                 .defineInRange("caveSpiderWeight", 0.5D, 0.01D, 64.0D);
+        GUARD_SPIDER_WEIGHT = builder
+                .comment("Weight cost of one guard spider.")
+                .defineInRange("guardSpiderWeight", 1.5D, 0.01D, 64.0D);
         PATCHES_MIN = builder
                 .comment("Minimum number of spawn patches per wave.")
                 .defineInRange("patchesMin", 2, 1, 16);
@@ -140,10 +144,10 @@ public final class RockAndStoneConfig
                 .defineInRange("spawnWindowSeconds", 10, 1, 600);
         MIN_DISTANCE_FROM_PLAYER = builder
                 .comment("Minimum spawn distance from the anchor player.")
-                .defineInRange("minDistanceFromPlayer", 8, 0, 256);
+                .defineInRange("minDistanceFromPlayer", 4, 0, 256);
         MAX_DISTANCE_FROM_PLAYER = builder
                 .comment("Maximum spawn distance from the anchor player.")
-                .defineInRange("maxDistanceFromPlayer", 120, 8, 512);
+                .defineInRange("maxDistanceFromPlayer", 128, 8, 512);
         PLAYER_BONUS_PER_EXTRA = builder
                 .comment("Budget bonus per extra nearby player.")
                 .defineInRange("playerBonusPerExtra", 0.25D, 0.0D, 4.0D);
@@ -161,10 +165,10 @@ public final class RockAndStoneConfig
         builder.comment("Wave flow").push("waves");
         WAVES_MIN = builder
                 .comment("Minimum number of waves of one swarm.")
-                .defineInRange("wavesMin", 2, 1, 16);
+                .defineInRange("wavesMin", 3, 1, 16);
         WAVES_MAX = builder
                 .comment("Maximum number of waves of one swarm.")
-                .defineInRange("wavesMax", 4, 1, 16);
+                .defineInRange("wavesMax", 5, 1, 16);
         WAVE_INTERVAL_SECONDS = builder
                 .comment("Interval between two waves, counted from the end of the previous spawn window.")
                 .defineInRange("waveIntervalSeconds", 20, 1, 600);
@@ -173,7 +177,7 @@ public final class RockAndStoneConfig
                 .defineInRange("waveClearThresholdPercent", 25, 1, 100);
         WAVE_INTERVAL_SHORTEN_PERCENT = builder
                 .comment("Shortened interval, as a percentage of the normal interval.")
-                .defineInRange("waveIntervalShortenPercent", 20, 1, 100);
+                .defineInRange("waveIntervalShortenPercent", 25, 1, 100);
         FINAL_WAVE_TIMEOUT_SECONDS = builder
                 .comment("The swarm ends this many seconds after the final wave started, even when creatures are still alive.")
                 .defineInRange("finalWaveTimeoutSeconds", 180, 1, 3600);
