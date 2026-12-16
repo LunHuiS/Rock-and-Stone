@@ -1,6 +1,7 @@
 package com.rockandstone.swarm;
 
 import com.mojang.logging.LogUtils;
+import com.rockandstone.event.SpiderTraitHandler;
 import com.rockandstone.config.RockAndStoneConfig;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -583,7 +584,29 @@ public final class SwarmManager
         this.spawner.clear();
         this.judgeTicks.clear();
         this.x = 0;
+        this.releaseSurvivors();
         LOGGER.info("Glyphid swarm finished");
+    }
+
+    /**
+     * Survivors of a finished event become ordinary spiders again: they lose the swarm tag and their
+     * aggro range drops back to the normal one.
+     */
+    private void releaseSurvivors()
+    {
+        ServerLevel level = this.swarmLevel();
+        if (level == null)
+        {
+            return;
+        }
+        double radius = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get() + 64.0D;
+        AABB area = new AABB(this.center, this.center).inflate(radius);
+        for (Spider spider : level.getEntitiesOfClass(Spider.class, area,
+                spider -> spider.getTags().contains(SWARM_TAG)))
+        {
+            spider.removeTag(SWARM_TAG);
+            SpiderTraitHandler.applyAggroRange(spider);
+        }
     }
 
     /**

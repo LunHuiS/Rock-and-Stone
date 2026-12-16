@@ -42,7 +42,7 @@ com.rockandstone
 ├─ entity/
 │   ├─ SpiderChargeGoal       冲锋/贴面移动/岩浆恐惧/天花板路线
 │   ├─ SpiderIdleGripGoal     无仇恨时的贴面待机
-│   ├─ SwarmSenseGoal         128 格隔墙索敌
+│   ├─ SwarmSenseGoal         按 FOLLOW_RANGE 隔墙索敌（64 / 128 格）
 │   ├─ SpiderFacing           朝向唯一来源
 │   ├─ SurfaceProbe           方块表面探测工具
 │   ├─ GuardSpider            护卫蜘蛛实体
@@ -72,7 +72,7 @@ com.rockandstone
 | 距敌 8 格外 | 冲锋速度 `0.3 × 1.8 ≈ 10.8 格/秒` |
 | 距敌 8 格内 | **同一套贴面移动**，速度 = 玩家走路速度（4.317）× 1.25 ≈ **5.4 格/秒**（护卫 × 0.75 ≈ 4.0）；攻击由这套 AI 自己执行（2 格内，20 tick 冷却） |
 | 冲锋速度 | `0.3 × 1.25 ≈ 7.5 格/秒`（略快于玩家疾跑跳跃 ~7.1） |
-| 仇恨范围 | `FOLLOW_RANGE` = 128 | `SpiderTraitHandler.AGGRO_RANGE` |
+| 仇恨范围 | **非虫潮 64 格**，虫潮成员（带 `rockandstone_swarm` 标签）128 格；虫潮结束时幸存者摘掉标签并降回 64 | `SpiderTraitHandler.applyAggroRange` |
 | 隔墙索敌 | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`，不受光照/昼夜影响 | `SwarmSenseGoal` |
 | 摔落免疫 | 取消 `LivingFallEvent` | `SpiderTraitHandler` |
 | 击退免疫 | 取消 `LivingKnockBackEvent` | 同上 |

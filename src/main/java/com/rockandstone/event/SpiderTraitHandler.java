@@ -5,6 +5,7 @@ import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderFacing;
 import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
+import com.rockandstone.swarm.SwarmManager;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -52,7 +53,25 @@ public final class SpiderTraitHandler
     private static final int SENSE_GOAL_PRIORITY = 0;
 
     /** Vanilla spiders only follow their target for 16 blocks, far too short for a swarm charge. */
-    private static final double AGGRO_RANGE = 128.0D;
+    private static final double SWARM_AGGRO_RANGE = 128.0D;
+
+    /** Outside of a swarm the spiders keep a shorter aggro range. */
+    private static final double DEFAULT_AGGRO_RANGE = 64.0D;
+
+    /**
+     * Applies the aggro range that matches the spider: 128 blocks while it belongs to a swarm,
+     * 64 blocks otherwise. The sensing goal reads the same attribute, so both follow together.
+     */
+    public static void applyAggroRange(Spider spider)
+    {
+        AttributeInstance followRange = spider.getAttribute(Attributes.FOLLOW_RANGE);
+        if (followRange != null)
+        {
+            followRange.setBaseValue(spider.getTags().contains(SwarmManager.SWARM_TAG)
+                    ? SWARM_AGGRO_RANGE
+                    : DEFAULT_AGGRO_RANGE);
+        }
+    }
 
     /** Armour of a regular spider. Cave spiders stay unarmoured, the guard brings its own value. */
     private static final double SPIDER_ARMOR = 1.0D;
@@ -75,11 +94,7 @@ public final class SpiderTraitHandler
             return;
         }
 
-        AttributeInstance followRange = spider.getAttribute(Attributes.FOLLOW_RANGE);
-        if (followRange != null)
-        {
-            followRange.setBaseValue(AGGRO_RANGE);
-        }
+        applyAggroRange(spider);
 
         if (!(spider instanceof CaveSpider) && !(spider instanceof GuardSpider))
         {
