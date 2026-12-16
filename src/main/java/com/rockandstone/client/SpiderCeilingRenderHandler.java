@@ -55,6 +55,12 @@ public final class SpiderCeilingRenderHandler
     /** Entities whose pose stack was pushed, so that the matching post event pops it again. */
     private static final Set<Integer> PUSHED = new HashSet<>();
 
+    /** Ticks a contact has to last before the model is tilted onto that surface. */
+    private static final int CONTACT_STABLE_TICKS = 3;
+
+    /** Contact per entity, so a contact that lasts one or two ticks is ignored. */
+    private static final Map<Integer, Contact> CONTACTS = new HashMap<>();
+
     private SpiderCeilingRenderHandler()
     {
     }
@@ -64,7 +70,7 @@ public final class SpiderCeilingRenderHandler
     {
         Entity entity = event.getEntity();
         Vec3 normal = surfaceNormal(entity);
-        if (normal == null)
+        if (normal == null || !isStableContact(entity, normal))
         {
             return;
         }
@@ -106,6 +112,13 @@ public final class SpiderCeilingRenderHandler
             return null;
         }
 
+        // A body carried by a floor keeps the vanilla pose even when the ground flag flickers, for
+        // example while running over the edge of a step or brushing a wall.
+        if (touching(entity, Direction.DOWN))
+        {
+            return null;
+        }
+
         if (touching(entity, Direction.UP))
         {
             return new Vec3(0.0D, 1.0D, 0.0D);
@@ -119,6 +132,35 @@ public final class SpiderCeilingRenderHandler
             }
         }
         return null;
+    }
+
+    /**
+     * A contact that lasts only a tick or two means the mob runs over a step edge or brushes past a
+     * block, it is not a surface the mob crawls on. Tilting the model for such a contact makes the
+     * spider look like it moves sideways, so a contact has to be stable before it is used.
+     */
+    private static boolean isStableContact(Entity entity, Vec3 normal)
+    {
+        if (CONTACTS.size() > 512)
+        {
+            CONTACTS.clear();
+        }
+
+        int id = entity.getId();
+        Contact contact = CONTACTS.get(id);
+        if (contact == null || !contact.normal().equals(normal))
+        {
+            CONTACTS.put(id, new Contact(normal, entity.tickCount, 1));
+            return false;
+        }
+        if (contact.tick() == entity.tickCount)
+        {
+            return contact.ticks() >= CONTACT_STABLE_TICKS;
+        }
+
+        int ticks = contact.ticks() + 1;
+        CONTACTS.put(id, new Contact(normal, entity.tickCount, ticks));
+        return ticks >= CONTACT_STABLE_TICKS;
     }
 
     private static boolean touching(Entity entity, Direction direction)
@@ -220,6 +262,10 @@ public final class SpiderCeilingRenderHandler
     }
 
     private record Sample(int tick, Vec3 position, Vec3 motion)
+    {
+    }
+
+    private record Contact(Vec3 normal, int tick, int ticks)
     {
     }
 }
