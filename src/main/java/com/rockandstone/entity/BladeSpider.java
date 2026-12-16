@@ -23,8 +23,8 @@ import net.minecraft.world.level.Level;
  */
 public class BladeSpider extends GuardSpider
 {
-    /** Health of the blade, 1.4 times the sixteen points of a vanilla spider. */
-    private static final double MAX_HEALTH = 16.0D * 1.4D;
+    /** Health of the blade, rounded down from 1.4 times the vanilla spider's sixteen points. */
+    private static final double MAX_HEALTH = 22.0D;
 
     /** Armour of the blade, 1.4 times the single armour point of a vanilla spider. */
     private static final double BASE_ARMOR = 1.0D * 1.4D;

@@ -51,7 +51,7 @@ com.rockandstone
 ├─ event/
 │   ├─ SpiderTraitHandler     原版蜘蛛通用强化注入
 │   ├─ SpiderCollisionHandler 蜘蛛之间不互相推挤（同队 NEVER）
-│   ├─ NaturalSpawnHandler    虫潮期间禁止自然刷怪
+│   ├─ NaturalSpawnHandler    Y<40 自然蜘蛛片 + 虫潮期间禁止自然刷怪
 │   ├─ GuardSpiderArmorHandler 护卫蜘蛛护甲结算
 │   └─ EliteSpiderTrait       随机生成的蜘蛛 25% 成为精英（永久药水效果）
 ├─ swarm/
@@ -86,7 +86,7 @@ com.rockandstone
 | 互推 | 所有蜘蛛加入计分板队伍 `rockandstone_spiders`，碰撞规则 `NEVER` | `SpiderCollisionHandler` |
 | 渲染 | 模型贴到所踩方块面（连续 3 tick 稳定才倾斜；脚下有方块不倾斜） | `SpiderCeilingRenderHandler` |
 | 抬前腿 | 4 格内有敌对目标且目标不在上方时抬起前腿，攻击时下压；创造/旁观玩家不触发 | `SwarmSpiderModel` |
-| 精英蜘蛛 | **随机生成**的蜘蛛（原版/洞穴/护卫，含虫潮）有 **25%** 成为精英，永久携带 1 个药水效果。6 种效果各占**权重 1**：迅捷、抗性、力量、生命恢复、伤害吸收（各 I~III，同级平分 → 每级 1/18）、隐身（1/6）。效果无粒子（隐形精英真的看不见），Jade 面板会列出全部生效效果 | `event/EliteSpiderTrait` + `SwarmSpawner.spawnCreature` |
+| 精英蜘蛛 | **随机生成**的蜘蛛（原版/洞穴/护卫/刀锋，含自然片与虫潮）有 **25%** 成为精英，永久携带 1 个药水效果。6 种效果各占**权重 1**：迅捷、抗性、力量、生命恢复、伤害吸收（各 I~III，同级平分 → 每级 1/18）、隐身（1/6）。效果无粒子（隐形精英真的看不见），Jade 面板会列出全部生效效果 | `event/EliteSpiderTrait` + `SwarmSpawner.spawnCreature` |
 | 虫潮音乐 | 首波前 3 秒起播 `rockandstone:swarm.music`（`run.ogg`，148.5 秒，走客户端 `TickableSoundInstance`）；播完停 5 秒后重播；最后一波存活 < 25% 或结束播报后 20 秒停止；停止时 **5 秒淡出**（`SwarmMusicPacket` 两种动作：START / FADE_OUT） | `swarm/SwarmMusic` + `client/SwarmMusicSound` |
 
 ---
@@ -117,7 +117,7 @@ com.rockandstone
 | 项 | 值（默认） |
 |---|---|
 | 每波预算 | 8 ~ 12（`weightBudgetMin/Max`） |
-| 蜘蛛 / 洞穴蜘蛛 / 护卫蜘蛛 | 1.0 / 0.5 / 1.5（权重只消耗预算，三型等概率各 1/3） |
+| 蜘蛛 / 洞穴蜘蛛 / 护卫蜘蛛 / 刀锋蜘蛛 | 1.0 / 0.5 / 1.5 / 1.5（权重只消耗预算，四型等概率各 1/4） |
 | 玩家加成 | `×(1 + 0.25 × (N-1))`，封顶 1.75 |
 | 同屏上限 | 64（`sameScreenCap`） |
 | 分片数 | `min(随机 2~4, floor(W/4))`，片间 ≥ 8 格，片内以中心 ±3 格散布（`patchSpreadBlocks=6`）；huge 只增加**单片内的数量**，分片数不变 |
@@ -126,7 +126,7 @@ com.rockandstone
 | 距离 | 4 ~ 128 格；**正态分布**，均值 40、σ 24，峰值落在 32~48 格 |
 | 预警粒子 | 生成前 2 秒，黑/灰/混合 dust，每批 30 颗、尺寸 1.3 |
 
-**生成点校验（`SwarmSpawner.spawnPositionAt`，最近一版）**
+**虫潮生成点校验（`SwarmSpawner.spawnPositionAt`）**
 
 1. 必须附着方块，地面 / 天花板各 1/2 概率：
    - 地面：脚下方块 `isFaceSturdy(UP)`，碰撞箱底面贴方块顶；
@@ -135,6 +135,15 @@ com.rockandstone
 2. 该单位自身碰撞箱（`type.getDimensions()`）在 XYZ 三轴无碰撞：
    - 蜘蛛 1.4×0.9 → 需要 2 格宽通道；
    - 洞穴蜘蛛 0.7×0.5 → 一格通道即可。
+
+### 4.3.1 自然生成片
+
+- 普通、洞穴、护卫、刀锋四类蜘蛛都可通过自然混合片生成，实际脚底位置硬性要求 **Y < 40**，Y ≥ 40 的原版自然生成直接拒绝。
+- 一次原版自然刷怪组只转换成**一片**，以触发个体为中心 ±3 格散布；组内其余原版个体取消，不会一组变多片。
+- 类型池与虫潮相同，四型等概率；每片成功调度的总权重随机为 **4 / 5 / 6 / 7 / 8**。附近空间凑不到最低权重 4 时整片取消。
+- 每个体首选附着面按**天花板 : 地面 = 2 : 1**抽取，首选面找不到合法点时仍尝试另一面；现有虫潮保持 1:1，不受此规则影响。
+- 沿用虫潮的 10 秒生成窗口、生成前 2 秒黑/灰/混合 dust 预警和 25% 精英判定；自然成员**不带虫潮标签**，仇恨范围保持 64 格。
+- 自然落点还需满足非和平、黑暗、世界边界、无液体、无碰撞及坚固支撑等条件；地面走原版地面刷怪规则，天花板使用坚固顶面支撑。实际出现前会再次检查，条件失效则取消该个体。
 
 ### 4.4 波次
 
@@ -188,7 +197,7 @@ com.rockandstone
 | 碰撞箱 | 1.4 × 0.9（底盘照抄原版） |
 | 刷怪蛋 | `rockandstone:guard_spider_spawn_egg`，创造页「刷怪蛋」 |
 | 掉落 | 线 2~6（抢夺 +0~2）、蜘蛛眼 0~2（抢夺 +0~1） |
-| 生成 | 刷怪蛋 + 虫潮（权重 1.5，与蜘蛛/洞穴蜘蛛等概率） |
+| 生成 | 刷怪蛋 + 虫潮 + Y<40 自然混合片（权重 1.5，四型等概率） |
 
 ### 5.2 护甲规则
 
@@ -230,11 +239,11 @@ com.rockandstone
 
 | 项 | 值 |
 |---|---|
-| 生命 | **22.4**（蜘蛛 16 × 1.4） |
+| 生命 | **22**（蜘蛛 16 × 1.4 = 22.4，向下取整） |
 | 护甲 | **1.4**（蜘蛛 1.0 × 1.4） |
 | 攻击力 | 简单 / 普通 / 困难 = **5 / 5 / 7.5**，严格为原版蜘蛛的 2.5 倍；简单难度补偿原版减伤公式 |
 | 移速 | `0.375` = `BASE_SPEED 0.3 × SPEED_FACTOR 1.25`，冲锋/近身自动同比例（冲锋 ≈9.4、近身 ≈6.7 格/秒） |
-| 生成 | 刷怪蛋 + 虫潮（`bladeSpiderWeight` 默认 **1.5**） |
+| 生成 | 刷怪蛋 + 虫潮 + Y<40 自然混合片（`bladeSpiderWeight` 默认 **1.5**） |
 | 代码 | `entity/BladeSpider.java`（**继承 `GuardSpider`**，复用部位盒/护甲掩码/命中判定） |
 
 ### 5A.2 护甲规则
@@ -288,6 +297,7 @@ src/main/resources
 |---|---|
 | 虫潮触发概率 / 时长 / 冷却 | `config/RockAndStoneConfig.java`（`[timing]` `[probability]`） |
 | 每波数量、权重、分片、距离 | 同上（`[spawn]` `[waves]`） |
+| 自然片 Y 限制、4~8 权重、顶/地 2:1 | `event/NaturalSpawnHandler.java` + `swarm/SwarmSpawner.startNaturalPatch()` |
 | 冲锋速度、仇恨范围、普通蜘蛛护甲 | `event/SpiderTraitHandler.java` 顶部常量 |
 | 贴面吸附、绕障、岩浆恐惧、天花板路线 | `entity/SpiderChargeGoal.java` 顶部常量 |
 | 抬前腿距离 / 平滑速度 | `client/SwarmSpiderModel.java` 常量 |

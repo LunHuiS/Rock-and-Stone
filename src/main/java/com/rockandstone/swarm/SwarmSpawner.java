@@ -14,9 +14,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.SpawnPlacements;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
@@ -41,6 +46,13 @@ public final class SwarmSpawner
     private static final int MODE_MIXED = 2;
 
     private static final double EPSILON = 1.0E-6D;
+
+    /** Natural spiders can only be created below this Y coordinate. */
+    public static final int NATURAL_SPAWN_Y_LIMIT = 40;
+
+    private static final double NATURAL_PATCH_MIN_WEIGHT = 4.0D;
+    private static final double NATURAL_PATCH_MAX_WEIGHT = 8.0D;
+    private static final int NATURAL_PLACEMENT_ATTEMPTS = 64;
 
     /** Distance from the anchor where a patch is most likely to be placed. */
     private static final double SPAWN_DISTANCE_PEAK = 40.0D;
@@ -179,6 +191,72 @@ public final class SwarmSpawner
     }
 
     /**
+     * Plans one natural mixed patch around a spider that passed the vanilla spawn checks. Its
+     * scheduled weight is always between four and eight. Ceiling positions have weight two and
+     * floor positions weight one; an unavailable preferred surface falls back to the other one.
+     *
+     * @return the amount of creatures scheduled, or zero when a full minimum-weight patch does not fit
+     */
+    public int startNaturalPatch(ServerLevel level, Vec3 center, RandomSource random)
+    {
+        List<CreatureWeight> weights = List.of(
+                new CreatureWeight(EntityType.SPIDER, RockAndStoneConfig.SPIDER_WEIGHT.get()),
+                new CreatureWeight(EntityType.CAVE_SPIDER, RockAndStoneConfig.CAVE_SPIDER_WEIGHT.get()),
+                new CreatureWeight(ModEntities.GUARD_SPIDER.get(), RockAndStoneConfig.GUARD_SPIDER_WEIGHT.get()),
+                new CreatureWeight(ModEntities.BLADE_SPIDER.get(), RockAndStoneConfig.BLADE_SPIDER_WEIGHT.get()));
+        double cheapest = weights.stream().mapToDouble(CreatureWeight::weight).min().orElse(1.0D);
+        double remaining = NATURAL_PATCH_MIN_WEIGHT
+                + random.nextInt((int) (NATURAL_PATCH_MAX_WEIGHT - NATURAL_PATCH_MIN_WEIGHT) + 1);
+        long spawnWindowTicks = RockAndStoneConfig.SPAWN_WINDOW_SECONDS.get() * 20L;
+        long now = level.getGameTime();
+        int firstPlanned = this.planned.size();
+        int plannedCount = 0;
+        double plannedWeight = 0.0D;
+
+        for (int attempt = 0; attempt < NATURAL_PLACEMENT_ATTEMPTS
+                && remaining >= cheapest - EPSILON; attempt++)
+        {
+            CreatureWeight pick = weights.get(random.nextInt(weights.size()));
+            if (pick.weight() > remaining + EPSILON)
+            {
+                pick = cheapest(weights);
+                if (pick.weight() > remaining + EPSILON)
+                {
+                    break;
+                }
+            }
+
+            boolean ceiling = random.nextInt(3) < 2;
+            boolean actualCeiling = ceiling;
+            Vec3 position = findNaturalSpawnPosition(level, center, pick.type(), ceiling, random);
+            if (position == null)
+            {
+                actualCeiling = !ceiling;
+                position = findNaturalSpawnPosition(level, center, pick.type(), actualCeiling, random);
+            }
+            if (position == null)
+            {
+                continue;
+            }
+
+            long spawnTick = now + random.nextInt((int) Math.max(1L, spawnWindowTicks));
+            int particleMode = random.nextInt(3);
+            this.planned.add(new PlannedSpawn(spawnTick, position, pick.type(), particleMode,
+                    actualCeiling, true));
+            remaining -= pick.weight();
+            plannedWeight += pick.weight();
+            plannedCount++;
+        }
+
+        if (plannedWeight < NATURAL_PATCH_MIN_WEIGHT - EPSILON)
+        {
+            this.planned.subList(firstPlanned, this.planned.size()).clear();
+            return 0;
+        }
+        return plannedCount;
+    }
+
+    /**
      * Advances all pending spawns: emits the pre-warning particles and spawns the due creatures.
      */
     public void tick(ServerLevel level)
@@ -204,7 +282,11 @@ public final class SwarmSpawner
 
             if (now >= spawn.spawnTick)
             {
-                spawnCreature(level, spawn);
+                if (!spawn.natural || spawnNaturalPositionAt(level, BlockPos.containing(spawn.position),
+                        spawn.type, spawn.ceiling, level.getRandom()) != null)
+                {
+                    spawnCreature(level, spawn);
+                }
                 iterator.remove();
             }
         }
@@ -238,7 +320,10 @@ public final class SwarmSpawner
 
         spider.moveTo(spawn.position.x, spawn.position.y, spawn.position.z,
                 level.getRandom().nextFloat() * 360.0F, 0.0F);
-        spider.addTag(SwarmManager.SWARM_TAG);
+        if (!spawn.natural)
+        {
+            spider.addTag(SwarmManager.SWARM_TAG);
+        }
         EliteSpiderTrait.tryMakeElite(spider, level.getRandom());
         level.addFreshEntity(spider);
     }
@@ -377,6 +462,29 @@ public final class SwarmSpawner
         return null;
     }
 
+    private Vec3 findNaturalSpawnPosition(ServerLevel level, Vec3 patchCenter,
+                                          EntityType<? extends Spider> type, boolean ceiling,
+                                          RandomSource random)
+    {
+        int spread = RockAndStoneConfig.PATCH_SPREAD_BLOCKS.get();
+        int radius = spread / 2;
+
+        for (int attempt = 0; attempt < 16; attempt++)
+        {
+            int x = Mth.floor(patchCenter.x) + random.nextInt(spread + 1) - radius;
+            int z = Mth.floor(patchCenter.z) + random.nextInt(spread + 1) - radius;
+            int y = Mth.floor(patchCenter.y) + random.nextInt(5) - 2;
+
+            Vec3 position = spawnNaturalPositionAt(level, new BlockPos(x, y, z), type, ceiling, random);
+            if (position != null)
+            {
+                return position;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * A creature is always attached to a block, either standing on a floor or hanging under a ceiling,
      * so it never appears floating in the middle of a cave. The whole hitbox of the creature has to be
@@ -417,6 +525,42 @@ public final class SwarmSpawner
         Vec3 position = new Vec3(pos.getX() + 0.5D, y, pos.getZ() + 0.5D);
         AABB box = dimensions.makeBoundingBox(position);
         return level.noCollision(null, box) ? position : null;
+    }
+
+    /**
+     * Applies the normal natural-spawn rules in addition to the attachment and collision checks.
+     * Floor spawns use the vanilla ground placement rules. Ceiling spawns keep the same darkness,
+     * difficulty, world-border and fluid restrictions but use their solid overhead support instead.
+     */
+    private Vec3 spawnNaturalPositionAt(ServerLevel level, BlockPos pos, EntityType<? extends Spider> type,
+                                        boolean ceiling, RandomSource random)
+    {
+        Vec3 position = spawnPositionAt(level, pos, type, ceiling);
+        if (position == null || position.y >= NATURAL_SPAWN_Y_LIMIT)
+        {
+            return null;
+        }
+
+        AABB box = type.getDimensions().makeBoundingBox(position);
+        if (ceiling)
+        {
+            if (level.getDifficulty() == Difficulty.PEACEFUL
+                    || !Monster.isDarkEnoughToSpawn(level, pos, random)
+                    || !level.getWorldBorder().isWithinBounds(pos)
+                    || level.containsAnyLiquid(box))
+            {
+                return null;
+            }
+            return position;
+        }
+
+        if (!NaturalSpawner.isSpawnPositionOk(SpawnPlacements.Type.ON_GROUND, level, pos, type))
+        {
+            return null;
+        }
+        return Monster.checkMonsterSpawnRules(type, level, MobSpawnType.NATURAL, pos, random)
+                ? position
+                : null;
     }
 
     private boolean isTooClose(Vec3 candidate, List<Vec3> existing, double minDistance)
@@ -481,14 +625,24 @@ public final class SwarmSpawner
         private final Vec3 position;
         private final EntityType<? extends Spider> type;
         private final int particleMode;
+        private final boolean ceiling;
+        private final boolean natural;
         private boolean particlesSent;
 
         private PlannedSpawn(long spawnTick, Vec3 position, EntityType<? extends Spider> type, int particleMode)
+        {
+            this(spawnTick, position, type, particleMode, false, false);
+        }
+
+        private PlannedSpawn(long spawnTick, Vec3 position, EntityType<? extends Spider> type, int particleMode,
+                             boolean ceiling, boolean natural)
         {
             this.spawnTick = spawnTick;
             this.position = position;
             this.type = type;
             this.particleMode = particleMode;
+            this.ceiling = ceiling;
+            this.natural = natural;
         }
     }
 }
