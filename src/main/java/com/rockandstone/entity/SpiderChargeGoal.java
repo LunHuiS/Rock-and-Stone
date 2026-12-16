@@ -6,6 +6,7 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
@@ -31,10 +32,19 @@ import net.minecraft.world.phys.Vec3;
 public class SpiderChargeGoal extends Goal
 {
     /**
-     * Distance at which the charge ends: inside of it the mob moves at normal speed and the vanilla
-     * melee goal takes over the attack.
+     * Distance at which the charge speed drops to the normal movement speed. The movement itself is
+     * the same on both sides, only the speed differs; the attack is done by this goal as well.
      */
-    private static final double DROP_DISTANCE_SQR = 8.0D * 8.0D;
+    private static final double ATTACK_DISTANCE_SQR = 8.0D * 8.0D;
+
+    /** Ticks between two attacks, the same delay the vanilla melee goal uses. */
+    private static final int ATTACK_COOLDOWN_TICKS = 20;
+
+    /** Multiplier of the movement speed attribute inside the attack distance. */
+    private static final double NORMAL_SPEED_MODIFIER = 1.0D;
+
+    /** Squared distance at which the attack lands, measured between the hitbox centres. */
+    private static final double ATTACK_REACH_SQR = 4.0D;
 
     /** Speed of the adhesion that presses the mob onto the surface. */
     private static final double ADHESION_SPEED = 0.09D;
@@ -183,6 +193,8 @@ public class SpiderChargeGoal extends Goal
     private final List<BlockPos> hazards = new ArrayList<>();
     private int fearRefresh;
     private int chargeTicks;
+    private int attackCooldown;
+    private double currentSpeedModifier;
 
     /**
      * @param mob           the spider the goal belongs to
@@ -194,6 +206,7 @@ public class SpiderChargeGoal extends Goal
         // Cave spiders may jump, spiders never leave the surface.
         this.leaps = mob instanceof CaveSpider;
         this.speedModifier = speedModifier;
+        this.currentSpeedModifier = speedModifier;
         this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
@@ -206,7 +219,7 @@ public class SpiderChargeGoal extends Goal
             return true;
         }
         LivingEntity target = this.mob.getTarget();
-        return target != null && target.isAlive() && this.mob.distanceToSqr(target) > DROP_DISTANCE_SQR;
+        return target != null && target.isAlive();
     }
 
     /**
@@ -262,6 +275,7 @@ public class SpiderChargeGoal extends Goal
         this.leapTicks = 0;
         this.leapCooldown = 0;
         this.chargeTicks = 0;
+        this.attackCooldown = 0;
         this.hazards.clear();
         this.fearRefresh = FEAR_REFRESH_TICKS;
         this.mob.getNavigation().stop();
@@ -364,6 +378,13 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
+        // Same movement at every distance: the charge speed drops to the normal one as soon as the
+        // target is close enough, and this goal does the attack itself.
+        this.currentSpeedModifier = distanceSqr > ATTACK_DISTANCE_SQR
+                ? this.speedModifier
+                : NORMAL_SPEED_MODIFIER;
+        this.tryAttack(target, distanceSqr);
+
         Direction surface = this.findSurface(toTarget);
         if (surface == null)
         {
@@ -373,7 +394,8 @@ public class SpiderChargeGoal extends Goal
             this.grip = null;
             if (this.mob.isInWater() && toTarget.lengthSqr() > 1.0E-6D)
             {
-                double swimSpeed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
+                double swimSpeed = this.currentSpeedModifier
+                        * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
                 this.mob.setDeltaMovement(toTarget.normalize().scale(swimSpeed * WATER_SPEED_COMPENSATION));
                 return;
             }
@@ -436,7 +458,7 @@ public class SpiderChargeGoal extends Goal
             this.mob.setDeltaMovement(normal.scale(ADHESION_SPEED));
             return;
         }
-        double speed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        double speed = this.currentSpeedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
 
         this.mob.setZza(0.0F);
         this.mob.setXxa(0.0F);
@@ -460,6 +482,28 @@ public class SpiderChargeGoal extends Goal
     }
 
     /**
+     * Attacks the target with the vanilla cooldown. This goal owns the move flag, so the vanilla melee
+     * goal never runs and the attack has to be performed here.
+     *
+     * @param distanceSqr squared distance between the centres of both hitboxes
+     */
+    private void tryAttack(LivingEntity target, double distanceSqr)
+    {
+        if (this.attackCooldown > 0)
+        {
+            this.attackCooldown--;
+        }
+        if (this.attackCooldown > 0 || distanceSqr > ATTACK_REACH_SQR)
+        {
+            return;
+        }
+
+        this.attackCooldown = ATTACK_COOLDOWN_TICKS;
+        this.mob.swing(InteractionHand.MAIN_HAND);
+        this.mob.doHurtTarget(target);
+    }
+
+    /**
      * Walks a mob towards the target although no surface was found under its centre. A mob whose hitbox
      * spans two blocks of different height is carried by the lower one: gravity alone cannot move it
      * and the mob would stay at the edge forever, so it keeps walking until the step is left behind.
@@ -472,7 +516,7 @@ public class SpiderChargeGoal extends Goal
             return;
         }
 
-        double speed = this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        double speed = this.currentSpeedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
         flat = flat.normalize().scale(speed);
         this.mob.setZza(0.0F);
         this.mob.setXxa(0.0F);
