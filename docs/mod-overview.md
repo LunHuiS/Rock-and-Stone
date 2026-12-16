@@ -71,6 +71,7 @@ com.rockandstone
 | 冲锋速度 | `MOVEMENT_SPEED 0.3 × 1.8 ≈ 10.8 格/秒`（疾跑跳的 1.5 倍） | `SpiderTraitHandler.CHARGE_SPEED_MODIFIER` |
 | 距敌 8 格外 | 冲锋速度 `0.3 × 1.8 ≈ 10.8 格/秒` |
 | 距敌 8 格内 | **同一套贴面移动**，速度降为 `0.3 × 1.0`（普通移速）；攻击由这套 AI 自己执行（2 格内，20 tick 冷却） |
+| 冲锋速度 | `0.3 × 1.25 ≈ 7.5 格/秒`（略快于玩家疾跑跳跃 ~7.1） |
 | 仇恨范围 | `FOLLOW_RANGE` = 128 | `SpiderTraitHandler.AGGRO_RANGE` |
 | 隔墙索敌 | priority 0 的 `NearestAttackableTargetGoal(Player, mustSee=false)`，不受光照/昼夜影响 | `SwarmSenseGoal` |
 | 摔落免疫 | 取消 `LivingFallEvent` | `SpiderTraitHandler` |
