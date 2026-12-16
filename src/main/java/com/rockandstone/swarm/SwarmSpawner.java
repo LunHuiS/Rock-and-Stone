@@ -51,7 +51,7 @@ public final class SwarmSpawner
     public static final int NATURAL_SPAWN_Y_LIMIT = 40;
 
     private static final double NATURAL_PATCH_MIN_WEIGHT = 4.0D;
-    private static final double NATURAL_PATCH_MAX_WEIGHT = 8.0D;
+    private static final double NATURAL_PATCH_MAX_WEIGHT = 6.0D;
     private static final int NATURAL_PLACEMENT_ATTEMPTS = 64;
 
     /** Distance from the anchor where a patch is most likely to be placed. */

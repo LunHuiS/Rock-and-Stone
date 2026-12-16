@@ -6,16 +6,20 @@ import com.rockandstone.entity.SpiderFacing;
 import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
 import com.rockandstone.swarm.SwarmManager;
+import java.util.List;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.LeapAtTargetGoal;
+import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.CaveSpider;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
@@ -79,6 +83,18 @@ public final class SpiderTraitHandler
     /** Armour of a regular spider. Cave spiders stay unarmoured, the guard brings its own value. */
     private static final double SPIDER_ARMOR = 1.0D;
 
+    /** Radius in blocks in which a spider that found prey rallies the spiders around it. */
+    private static final double GROUP_AGGRO_RANGE = 32.0D;
+
+    /** Stroll speed of an idle spider, the same value the vanilla goal uses. */
+    private static final double STROLL_SPEED = 0.8D;
+
+    /** Priority of the stroll goal, the slot the vanilla spider uses for it as well. */
+    private static final int STROLL_GOAL_PRIORITY = 6;
+
+    /** Set while this handler hands out targets, so the resulting events do not rally again. */
+    private static boolean rallying;
+
     private SpiderTraitHandler()
     {
     }
@@ -123,11 +139,59 @@ public final class SpiderTraitHandler
             spider.targetSelector.addGoal(SENSE_GOAL_PRIORITY, new SwarmSenseGoal(spider));
         }
 
+        // With no target a spider wanders around on its own, the vanilla goal is kept or added when a
+        // subclass dropped it. Clinging to a wall or a ceiling freezes the walk, see SpiderIdleGripGoal.
+        if (!hasGoal(spider, WaterAvoidingRandomStrollGoal.class))
+        {
+            spider.goalSelector.addGoal(STROLL_GOAL_PRIORITY, new WaterAvoidingRandomStrollGoal(spider, STROLL_SPEED));
+        }
+
         // A spider must crawl along the blocks and never jump, so its leap goal is dropped. Cave
         // spiders keep it and may still hop at their target.
         if (!(spider instanceof CaveSpider))
         {
             spider.goalSelector.removeAllGoals(goal -> goal instanceof LeapAtTargetGoal);
+        }
+    }
+
+    /**
+     * Group aggro of the pack: as soon as one spider picks a target, every spider within
+     * {@value #GROUP_AGGRO_RANGE} blocks that has no target of its own locks onto the same prey.
+     * Handing out those targets fires the event again, which the {@link #rallying} flag swallows.
+     */
+    @SubscribeEvent
+    public static void onTargetChange(LivingChangeTargetEvent event)
+    {
+        if (rallying || !(event.getEntity() instanceof Spider spider) || spider.level().isClientSide())
+        {
+            return;
+        }
+
+        LivingEntity target = event.getNewTarget();
+        if (target == null || !target.isAlive())
+        {
+            return;
+        }
+
+        List<Spider> pack = spider.level().getEntitiesOfClass(Spider.class,
+                spider.getBoundingBox().inflate(GROUP_AGGRO_RANGE),
+                other -> other != spider && other.getTarget() == null);
+        if (pack.isEmpty())
+        {
+            return;
+        }
+
+        rallying = true;
+        try
+        {
+            for (Spider other : pack)
+            {
+                other.setTarget(target);
+            }
+        }
+        finally
+        {
+            rallying = false;
         }
     }
 
