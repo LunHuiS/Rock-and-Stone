@@ -37,8 +37,11 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
  */
 public final class SpiderTraitHandler
 {
-    /** Spider attribute 0.3 × 1.2 ≈ 7 blocks per second (player sprint × 1.25). */
-    private static final double CHARGE_SPEED_MODIFIER = 1.2D;
+    /**
+     * Spider attribute 0.3 × 1.8 ≈ 10.7 blocks per second, which is 1.5 times the fastest a player
+     * moves, a sprint jump at about 7.1 blocks per second.
+     */
+    private static final double CHARGE_SPEED_MODIFIER = 1.8D;
 
     /** Highest priority, so it wins over the vanilla melee goal while far away. */
     private static final int CHARGE_GOAL_PRIORITY = 0;
