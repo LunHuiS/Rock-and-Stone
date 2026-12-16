@@ -36,7 +36,13 @@ public final class EliteSpiderTrait
             new EliteEffect(MobEffects.INVISIBILITY, 0),
             new EliteEffect(MobEffects.DAMAGE_BOOST, 0),
             new EliteEffect(MobEffects.DAMAGE_BOOST, 1),
-            new EliteEffect(MobEffects.DAMAGE_BOOST, 2));
+            new EliteEffect(MobEffects.DAMAGE_BOOST, 2),
+            new EliteEffect(MobEffects.REGENERATION, 0),
+            new EliteEffect(MobEffects.REGENERATION, 1),
+            new EliteEffect(MobEffects.REGENERATION, 2),
+            new EliteEffect(MobEffects.ABSORPTION, 0),
+            new EliteEffect(MobEffects.ABSORPTION, 1),
+            new EliteEffect(MobEffects.ABSORPTION, 2));
 
     private EliteSpiderTrait()
     {

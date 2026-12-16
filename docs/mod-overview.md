@@ -82,7 +82,7 @@ com.rockandstone
 | 互推 | 所有蜘蛛加入计分板队伍 `rockandstone_spiders`，碰撞规则 `NEVER` | `SpiderCollisionHandler` |
 | 渲染 | 模型贴到所踩方块面（连续 3 tick 稳定才倾斜；脚下有方块不倾斜） | `SpiderCeilingRenderHandler` |
 | 抬前腿 | 4 格内有敌对目标且目标不在上方时抬起前腿，攻击时下压；创造/旁观玩家不触发 | `SwarmSpiderModel` |
-| 精英蜘蛛 | **随机生成**的蜘蛛（原版/洞穴/护卫）有 **25%** 成为精英，永久携带 1 个药水效果：迅捷 I~III、抗性 I~III、隐身、力量 I~III，共 10 个条目**等权重**；效果无粒子不可见（隐形精英真的看不见） | `event/EliteSpiderTrait` |
+| 精英蜘蛛 | **随机生成**的蜘蛛（原版/洞穴/护卫，含虫潮）有 **25%** 成为精英，永久携带 1 个药水效果：迅捷 I~III、抗性 I~III、隐身、力量 I~III、生命恢复 I~III、伤害吸收 I~III，共 16 个条目**等权重**；效果无粒子（隐形精英真的看不见），Jade 面板会列出全部生效效果 | `event/EliteSpiderTrait` + `SwarmSpawner.spawnCreature` |
 
 ---
 
