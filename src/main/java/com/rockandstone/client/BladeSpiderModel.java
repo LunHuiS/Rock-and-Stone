@@ -165,6 +165,8 @@ public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
 
         // The blade has no breakable plate, but the shared guard model expects the part.
         armor.addOrReplaceChild("plate", CubeListBuilder.create(), PartPose.ZERO);
+        // Same for the joint shell: a blade is unbreakable, so the shell is never drawn.
+        leg.addOrReplaceChild("shell", CubeListBuilder.create(), PartPose.ZERO);
     }
 
     /** The thorax continues the abdomen's longitudinal stripe and its bristles, without a crossbar. */

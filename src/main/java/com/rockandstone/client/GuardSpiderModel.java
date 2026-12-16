@@ -64,6 +64,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
     private final ModelPart leftPlate;
     private final ModelPart rightArmor;
     private final ModelPart leftArmor;
+    private final ModelPart rightJointShell;
+    private final ModelPart leftJointShell;
     private final ModelPart rightFrontLeg;
     private final ModelPart leftFrontLeg;
     private final Map<GuardSpiderPart, ModelPart> legArmors = new EnumMap<>(GuardSpiderPart.class);
@@ -83,6 +85,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         this.leftPlate = this.leftArmor.getChild("plate");
         this.rightFrontLeg = root.getChild("right_front_leg");
         this.leftFrontLeg = root.getChild("left_front_leg");
+        this.rightJointShell = this.rightFrontLeg.getChild("shell");
+        this.leftJointShell = this.leftFrontLeg.getChild("shell");
 
         this.legArmors.put(GuardSpiderPart.MIDDLE_FRONT_LEG_RIGHT,
                 root.getChild("right_middle_front_leg").getChild("armor"));
@@ -177,6 +181,18 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
                         .addBox(-0.5F, -2.25F, -2.25F, 14.0F, 4.5F, 4.5F),
                 PartPose.ZERO);
 
+        // The movable joint carries a shell of its own, with the very same look as the armoured arm.
+        // It shares the armour health of the front leg, so a hit on the joint or on the arm wears the
+        // same pool down and both turn bare together.
+        rightFront.addOrReplaceChild("shell",
+                CubeListBuilder.create().texOffs(64, 72)
+                        .addBox(-13.0F, -2.25F, -2.25F, 14.0F, 4.5F, 4.5F),
+                PartPose.ZERO);
+        leftFront.addOrReplaceChild("shell",
+                CubeListBuilder.create().texOffs(64, 72).mirror()
+                        .addBox(-0.5F, -2.25F, -2.25F, 14.0F, 4.5F, 4.5F),
+                PartPose.ZERO);
+
         // Thin plates over the remaining six legs, each one breaks on its own.
         CubeListBuilder rightPlate = CubeListBuilder.create().texOffs(56, 40)
                 .addBox(-15.0F, -1.5F, -1.5F, 16.0F, 3.0F, 3.0F);
@@ -203,6 +219,8 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         this.abdomenShell.visible = entity.isArmorIntact(GuardSpiderPart.ABDOMEN);
         this.rightPlate.visible = entity.isArmorIntact(GuardSpiderPart.FRONT_LEG_RIGHT);
         this.leftPlate.visible = entity.isArmorIntact(GuardSpiderPart.FRONT_LEG_LEFT);
+        this.rightJointShell.visible = entity.isArmorIntact(GuardSpiderPart.FRONT_LEG_RIGHT);
+        this.leftJointShell.visible = entity.isArmorIntact(GuardSpiderPart.FRONT_LEG_LEFT);
 
         for (Map.Entry<GuardSpiderPart, ModelPart> entry : this.legArmors.entrySet())
         {
