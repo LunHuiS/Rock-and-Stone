@@ -114,12 +114,12 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         CubeListBuilder leftLeg = CubeListBuilder.create().texOffs(0, 16).mirror()
                 .addBox(-1.0F, -1.0F, -1.0F, 16.0F, 2.0F, 2.0F);
 
-        // The guard's foreleg is bent: only a short shin leaves the body, the long armoured arm hangs
-        // from the knee, so the two pieces form an inverted V.
+        // The guard's foreleg is bent: a shin leaves the body, the long armoured arm hangs from the
+        // knee, so the two pieces form an inverted V. Both pieces are equally long.
         CubeListBuilder rightForeLeg = CubeListBuilder.create().texOffs(0, 16)
-                .addBox(-4.0F, -1.0F, -1.0F, 5.0F, 2.0F, 2.0F);
+                .addBox(-11.0F, -1.0F, -1.0F, 12.0F, 2.0F, 2.0F);
         CubeListBuilder leftForeLeg = CubeListBuilder.create().texOffs(0, 16).mirror()
-                .addBox(-1.0F, -1.0F, -1.0F, 5.0F, 2.0F, 2.0F);
+                .addBox(-1.0F, -1.0F, -1.0F, 12.0F, 2.0F, 2.0F);
 
         PartDefinition rightHind = root.addOrReplaceChild("right_hind_leg", rightLeg,
                 PartPose.offset(-4.0F, 15.0F, 2.0F));
@@ -150,7 +150,7 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
         // whole foreleg reads as a bent limb from the front and the flesh inside follows the same
         // bend. Only the dark plate is breakable, the flesh underneath stays.
         PartDefinition rightArmor = rightFront.addOrReplaceChild("armor", CubeListBuilder.create(),
-                PartPose.offsetAndRotation(-4.0F, 0.0F, 0.0F, 0.0F, 0.0F, -FORELEG_ARM_ROLL));
+                PartPose.offsetAndRotation(-11.0F, 0.0F, 0.0F, 0.0F, 0.0F, -FORELEG_ARM_ROLL));
         rightArmor.addOrReplaceChild("flesh",
                 CubeListBuilder.create().texOffs(0, 16)
                         .addBox(-11.5F, -1.2F, -1.2F, 11.5F, 2.4F, 2.4F),
@@ -161,7 +161,7 @@ public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
                 PartPose.ZERO);
 
         PartDefinition leftArmor = leftFront.addOrReplaceChild("armor", CubeListBuilder.create(),
-                PartPose.offsetAndRotation(4.0F, 0.0F, 0.0F, 0.0F, 0.0F, FORELEG_ARM_ROLL));
+                PartPose.offsetAndRotation(11.0F, 0.0F, 0.0F, 0.0F, 0.0F, FORELEG_ARM_ROLL));
         leftArmor.addOrReplaceChild("flesh",
                 CubeListBuilder.create().texOffs(0, 16).mirror()
                         .addBox(-0.5F, -1.2F, -1.2F, 11.5F, 2.4F, 2.4F),
