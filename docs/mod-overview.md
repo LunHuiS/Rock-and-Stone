@@ -15,7 +15,7 @@
 | 版本 | 0.1.0 |
 | 主类 | `RockAndStoneMod`（无参构造，`FMLJavaModLoadingContext` 取 mod 总线） |
 | 构建 | `gradlew build` → `build/libs/rockandstone-0.1.0.jar` |
-| 测试实例安装路径 | `C:\Reconstruct Element\mod test\.minecraft\versions\ros\mods\rockandstone-0.1.0.jar` |
+| 测试实例安装路径 | `C:\Reconstruct Element\mod test\.minecraft\versions\ras\mods\rockandstone-0.1.0.jar` |
 
 主类做的事：注册 `common` 配置、`SwarmNetwork` 频道、`ModEntities`（实体 + 刷怪蛋），
 并把 `SpiderTraitHandler`、`SpiderCollisionHandler`、`NaturalSpawnHandler`、
