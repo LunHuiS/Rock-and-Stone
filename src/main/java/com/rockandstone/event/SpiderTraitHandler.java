@@ -155,7 +155,8 @@ public final class SpiderTraitHandler
     }
 
     /**
-     * Fire and lava damage makes the spider drop the chase and take the nearest escape route.
+     * Fire and lava damage makes an idle spider drop what it is doing and take the nearest escape
+     * route. A spider with a target ignores the hazard and keeps charging.
      */
     @SubscribeEvent
     public static void onLivingDamage(LivingDamageEvent event)
@@ -165,6 +166,12 @@ public final class SpiderTraitHandler
             return;
         }
         if (!event.getSource().is(DamageTypeTags.IS_FIRE))
+        {
+            return;
+        }
+        // A spider that is chasing its prey ignores fire and lava: it charges through instead of
+        // fleeing, which is what the hazard scan of the charge goal then does.
+        if (spider.getTarget() != null)
         {
             return;
         }

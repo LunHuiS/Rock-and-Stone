@@ -232,13 +232,17 @@ public class SpiderChargeGoal extends Goal
 
     private boolean needsEscape()
     {
+        // A spider that is chasing its prey ignores fire and lava, it never flees from them.
+        if (this.mob.getTarget() != null)
+        {
+            return false;
+        }
         if (this.escapeTicks > 0)
         {
-            // Damaged by fire or lava: flee, with or without a target.
+            // Damaged by fire or lava while idle: flee, with or without a target.
             return true;
         }
-        // Merely burning or standing in fire only interrupts idle spiders, a chase is kept.
-        return this.mob.getTarget() == null && needsEscape(this.mob);
+        return needsEscape(this.mob);
     }
 
     /**
@@ -441,13 +445,18 @@ public class SpiderChargeGoal extends Goal
                 direction = new Vec3(0.0D, 1.0D, 0.0D);
                 this.ceilingBias = CEILING_BIAS_TICKS;
             }
-            direction = this.steerAroundHazards(this.applyUpwardBias(direction, normal), normal);
-            if (direction == null)
+            direction = this.applyUpwardBias(direction, normal);
+            if (this.mob.getTarget() == null)
             {
-                // Fire or lava blocks every detour: charge straight at the target and hand over to the
-                // attack AI as soon as it is within reach.
-                this.chargeTicks = CHARGE_TICKS;
-                direction = shortest;
+                // Only a spider without a target avoids fire and lava; a chasing one walks through.
+                Vec3 steered = this.steerAroundHazards(direction, normal);
+                if (steered == null)
+                {
+                    // Fire or lava blocks every detour: charge straight at the target.
+                    this.chargeTicks = CHARGE_TICKS;
+                    steered = shortest;
+                }
+                direction = steered;
             }
         }
         if (direction.lengthSqr() < 1.0E-6D)
