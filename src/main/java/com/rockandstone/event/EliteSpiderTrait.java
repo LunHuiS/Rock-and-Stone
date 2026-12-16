@@ -25,24 +25,17 @@ public final class EliteSpiderTrait
     /** Share of the randomly spawned spiders that becomes elite. */
     private static final float ELITE_CHANCE = 0.25F;
 
-    /** Flat weight table, one entry per effect and level. */
+    /**
+     * One entry per effect type, every type has the same weight. The levels of an effect split the
+     * weight of that effect evenly, so a level three spider is three times rarer than the effect itself.
+     */
     private static final List<EliteEffect> EFFECTS = List.of(
-            new EliteEffect(MobEffects.MOVEMENT_SPEED, 0),
-            new EliteEffect(MobEffects.MOVEMENT_SPEED, 1),
-            new EliteEffect(MobEffects.MOVEMENT_SPEED, 2),
-            new EliteEffect(MobEffects.DAMAGE_RESISTANCE, 0),
-            new EliteEffect(MobEffects.DAMAGE_RESISTANCE, 1),
-            new EliteEffect(MobEffects.DAMAGE_RESISTANCE, 2),
-            new EliteEffect(MobEffects.INVISIBILITY, 0),
-            new EliteEffect(MobEffects.DAMAGE_BOOST, 0),
-            new EliteEffect(MobEffects.DAMAGE_BOOST, 1),
-            new EliteEffect(MobEffects.DAMAGE_BOOST, 2),
-            new EliteEffect(MobEffects.REGENERATION, 0),
-            new EliteEffect(MobEffects.REGENERATION, 1),
-            new EliteEffect(MobEffects.REGENERATION, 2),
-            new EliteEffect(MobEffects.ABSORPTION, 0),
-            new EliteEffect(MobEffects.ABSORPTION, 1),
-            new EliteEffect(MobEffects.ABSORPTION, 2));
+            new EliteEffect(MobEffects.MOVEMENT_SPEED, 3),
+            new EliteEffect(MobEffects.DAMAGE_RESISTANCE, 3),
+            new EliteEffect(MobEffects.INVISIBILITY, 1),
+            new EliteEffect(MobEffects.DAMAGE_BOOST, 3),
+            new EliteEffect(MobEffects.REGENERATION, 3),
+            new EliteEffect(MobEffects.ABSORPTION, 3));
 
     private EliteSpiderTrait()
     {
@@ -71,8 +64,9 @@ public final class EliteSpiderTrait
         }
 
         EliteEffect pick = EFFECTS.get(random.nextInt(EFFECTS.size()));
+        int amplifier = random.nextInt(pick.levels());
         spider.addEffect(new MobEffectInstance(pick.effect(), MobEffectInstance.INFINITE_DURATION,
-                pick.amplifier(), false, false, true));
+                amplifier, false, false, true));
     }
 
     private static boolean isRandomSpawn(MobSpawnType type)
@@ -83,7 +77,7 @@ public final class EliteSpiderTrait
                 || type == MobSpawnType.STRUCTURE;
     }
 
-    private record EliteEffect(MobEffect effect, int amplifier)
+    private record EliteEffect(MobEffect effect, int levels)
     {
     }
 }
