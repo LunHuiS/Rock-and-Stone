@@ -18,7 +18,10 @@ import net.minecraft.world.phys.AABB;
 public class SwarmSpiderModel<T extends Spider> extends SpiderModel<T>
 {
     /** Distance at which the front legs are raised. */
-    private static final double RAISE_RANGE_SQR = 4.0D * 4.0D;
+    private static final double RAISE_RANGE = 4.0D;
+
+    /** Distance at which the front legs are raised, squared. */
+    private static final double RAISE_RANGE_SQR = RAISE_RANGE * RAISE_RANGE;
 
     /** Raise angle in radians (ninety degrees). */
     private static final float RAISE_ANGLE = (float) Math.PI / 2.0F;
@@ -62,7 +65,7 @@ public class SwarmSpiderModel<T extends Spider> extends SpiderModel<T>
             return;
         }
 
-        LivingEntity target = entity.getTarget();
+        LivingEntity target = this.trackedTarget(entity);
         boolean inRange = target != null && entity.distanceToSqr(target) <= RAISE_RANGE_SQR;
         float raised = this.updateRaise(entity, inRange);
 
@@ -74,6 +77,20 @@ public class SwarmSpiderModel<T extends Spider> extends SpiderModel<T>
         float angle = RAISE_ANGLE * raised * up * (1.0F - this.attackTime);
         this.rightArm.zRot += angle;
         this.leftArm.zRot -= angle;
+    }
+
+    /**
+     * The attack target is not synced to the client, so the renderer falls back to the closest player,
+     * which is what a spider actually hunts.
+     */
+    private LivingEntity trackedTarget(T entity)
+    {
+        LivingEntity target = entity.getTarget();
+        if (target != null)
+        {
+            return target;
+        }
+        return entity.level().getNearestPlayer(entity, RAISE_RANGE);
     }
 
     /**
