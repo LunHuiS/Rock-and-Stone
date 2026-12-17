@@ -1,5 +1,6 @@
 package com.rockandstone.entity;
 
+import com.rockandstone.swarm.SwarmManager;
 import java.util.EnumSet;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -29,6 +30,11 @@ public class SpiderIdleGripGoal extends Goal
     @Override
     public boolean canUse()
     {
+        // Swarm creatures never idle on a surface: they always keep running at a player.
+        if (this.mob.getTags().contains(SwarmManager.SWARM_TAG))
+        {
+            return false;
+        }
         // The charge goal owns the mob while it escapes fire or lava, both goals must not fight.
         if (SpiderChargeGoal.needsEscape(this.mob))
         {
