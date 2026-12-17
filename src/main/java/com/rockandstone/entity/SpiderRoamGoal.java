@@ -37,6 +37,9 @@ public class SpiderRoamGoal extends Goal
     /** Ticks a walk to a destination may last before it is dropped. */
     private static final int NAVIGATION_TIMEOUT_TICKS = 400;
 
+    /** Ticks the spider pushes into a wall at a wall or ceiling destination, the vanilla climb does the rest. */
+    private static final int PUSH_MAX_TICKS = 100;
+
     /** A spot counts as the foot of a wall when a solid block is this close next to it. */
     private static final int WALL_REACH = 1;
 
@@ -60,7 +63,11 @@ public class SpiderRoamGoal extends Goal
     private final Mob mob;
     private int pauseTicks;
     private int navigationTicks;
+    private int pushTicks;
     private boolean moving;
+    private boolean pushing;
+    @Nullable
+    private Spot destinationKind;
 
     public SpiderRoamGoal(Mob mob)
     {
@@ -91,7 +98,8 @@ public class SpiderRoamGoal extends Goal
     @Override
     public boolean canContinueToUse()
     {
-        return this.canUse();
+        // Keep control while the spider climbs the wall, the walk itself starts from the ground.
+        return this.pushing || this.canUse();
     }
 
     @Override
@@ -107,17 +115,30 @@ public class SpiderRoamGoal extends Goal
     {
         this.mob.getNavigation().stop();
         this.moving = false;
+        this.pushing = false;
     }
 
     @Override
     public void tick()
     {
+        if (this.pushing)
+        {
+            this.pushTick();
+            return;
+        }
+
         if (this.moving)
         {
             if (!this.mob.getNavigation().isInProgress() || ++this.navigationTicks > NAVIGATION_TIMEOUT_TICKS)
             {
                 this.moving = false;
                 this.navigationTicks = 0;
+                // Arrived at the foot of a wall or under a ceiling: push into the wall so the vanilla
+                // climbing carries the spider up, then the grip goal freezes it there.
+                if (this.destinationKind != Spot.FLOOR && this.startPush())
+                {
+                    return;
+                }
                 this.pauseTicks = this.randomPause();
             }
             return;
@@ -162,6 +183,7 @@ public class SpiderRoamGoal extends Goal
             BlockPos found = this.spotTowards(point, spot);
             if (found != null)
             {
+                this.destinationKind = spot;
                 return Vec3.atBottomCenterOf(found);
             }
         }
@@ -212,6 +234,63 @@ public class SpiderRoamGoal extends Goal
             if (this.mob.level().getBlockState(below).isFaceSturdy(this.mob.level(), below, Direction.UP))
             {
                 return candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Starts pushing into the wall next to the spider, the vanilla climbing of a spider does the rest.
+     *
+     * @return {@code true} when a wall was found and the push started
+     */
+    private boolean startPush()
+    {
+        if (this.wallSide() == null)
+        {
+            return false;
+        }
+        this.pushing = true;
+        this.pushTicks = 0;
+        this.mob.getNavigation().stop();
+        return true;
+    }
+
+    /**
+     * Drives the spider into the wall until the ceiling stops it or the push times out. Once the climb
+     * ends the idle grip goal takes over and freezes the spider on the surface.
+     */
+    private void pushTick()
+    {
+        Direction wall = this.wallSide();
+        if (wall == null || ++this.pushTicks > PUSH_MAX_TICKS
+                || SurfaceProbe.touching(this.mob, Direction.UP, SurfaceProbe.CONTACT_OFFSET))
+        {
+            this.pushing = false;
+            this.pauseTicks = this.randomPause();
+            return;
+        }
+        Vec3 into = this.mob.position().add(Vec3.atLowerCornerOf(wall.getNormal()));
+        this.mob.getMoveControl().setWantedPosition(into.x, this.mob.getY(), into.z, SPEED);
+    }
+
+    /**
+     * @return the horizontal direction of a wall right next to the spider, or {@code null}
+     */
+    @Nullable
+    private Direction wallSide()
+    {
+        BlockPos base = this.mob.blockPosition();
+        for (Direction direction : HORIZONTALS)
+        {
+            for (int height = 0; height <= WALL_HEIGHT; height++)
+            {
+                BlockPos side = base.above(height).relative(direction, WALL_REACH);
+                BlockState state = this.mob.level().getBlockState(side);
+                if (state.isFaceSturdy(this.mob.level(), side, direction.getOpposite()))
+                {
+                    return direction;
+                }
             }
         }
         return null;

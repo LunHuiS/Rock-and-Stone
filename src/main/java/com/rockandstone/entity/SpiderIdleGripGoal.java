@@ -50,6 +50,11 @@ public class SpiderIdleGripGoal extends Goal
         {
             return false;
         }
+        // A spider that is climbing is not idle yet, freezing it would stop it mid wall.
+        if (Math.abs(this.mob.getDeltaMovement().y) > 0.02D)
+        {
+            return false;
+        }
         // Only walls and ceilings freeze a spider, a floor under its feet must never hold it in place.
         Direction surface = SurfaceProbe.anySurface(this.mob);
         return surface != null && surface != Direction.DOWN;
