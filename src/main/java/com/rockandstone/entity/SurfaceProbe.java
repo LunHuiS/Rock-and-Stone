@@ -31,22 +31,6 @@ public final class SurfaceProbe
     }
 
     /**
-     * @return {@code true} when the mob touches a vertical wall, the surface a ceiling spider uses to
-     * get down
-     */
-    public static boolean touchingWall(Mob mob)
-    {
-        for (Direction direction : HORIZONTALS)
-        {
-            if (touching(mob, direction, CONTACT_OFFSET))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * @return the surface the mob is in contact with, ceilings and walls preferred over the floor, or
      * {@code null} if it touches nothing
      */
