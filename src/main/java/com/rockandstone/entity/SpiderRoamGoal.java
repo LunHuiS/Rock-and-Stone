@@ -85,6 +85,10 @@ public class SpiderRoamGoal extends Goal
     private boolean firstBreak = true;
     private boolean walking;
     private boolean climbing;
+    private boolean holding;
+    private double holdX;
+    private double holdY;
+    private double holdZ;
     @Nullable
     private Vec3 walkTarget;
     @Nullable
@@ -92,7 +96,9 @@ public class SpiderRoamGoal extends Goal
     private double climbStopY;
     private double climbTopY;
     private double climbCenter;
+    private double climbNormal;
     private boolean centerAlongX;
+    private boolean normalAlongX;
 
     public SpiderRoamGoal(Mob mob)
     {
@@ -118,7 +124,7 @@ public class SpiderRoamGoal extends Goal
             this.reset();
             return false;
         }
-        return this.mob.onGround();
+        return this.holding || this.mob.onGround();
     }
 
     @Override
@@ -129,8 +135,8 @@ public class SpiderRoamGoal extends Goal
         {
             return false;
         }
-        // A climb keeps control while the spider is off the ground, the walk itself starts on it.
-        return this.climbing || this.canUse();
+        // A climb or a finished climb keeps control while the spider is off the ground.
+        return this.holding || this.climbing || this.canUse();
     }
 
     @Override
@@ -147,9 +153,17 @@ public class SpiderRoamGoal extends Goal
     {
         this.mob.getNavigation().stop();
         this.walking = false;
+        LivingEntity target = this.mob.getTarget();
+        boolean hostile = target != null && target.isAlive();
         if (this.climbing)
         {
             this.climbing = false;
+            this.mob.setNoGravity(false);
+        }
+        if (this.holding && hostile)
+        {
+            // A target showed up: drop off the surface and give the chase goal control.
+            this.holding = false;
             this.mob.setNoGravity(false);
         }
     }
@@ -157,6 +171,11 @@ public class SpiderRoamGoal extends Goal
     @Override
     public void tick()
     {
+        if (this.holding)
+        {
+            this.holdTick();
+            return;
+        }
         if (this.climbing)
         {
             this.climbTick();
@@ -367,7 +386,7 @@ public class SpiderRoamGoal extends Goal
      */
     private void startClimb()
     {
-        if (this.wall == null || this.wallSide() == null)
+        if (this.wall == null || !this.nearWall())
         {
             this.countFailure();
             return;
@@ -395,31 +414,42 @@ public class SpiderRoamGoal extends Goal
                     + (this.centerAlongX ? second.getX() : second.getZ())) / 2.0D + 0.5D;
         }
         this.climbCenter = center;
+
+        // Keep the hitbox flush against the wall face, otherwise the spider has no contact at all and
+        // the idle grip can never take over after the climb.
+        Direction wallDirection = this.wall.direction();
+        double half = this.mob.getBbWidth() / 2.0D;
+        this.normalAlongX = wallDirection.getAxis() == Direction.Axis.X;
+        this.climbNormal = switch (wallDirection)
+        {
+            case EAST -> this.wall.column().getX() - half;
+            case WEST -> this.wall.column().getX() + 1.0D + half;
+            case SOUTH -> this.wall.column().getZ() - half;
+            case NORTH -> this.wall.column().getZ() + 1.0D + half;
+            default -> 0.0D;
+        };
+
         this.climbTopY = start;
         this.climbing = true;
+        this.holding = false;
         this.attempts = 0;
         this.mob.getNavigation().stop();
         this.mob.setNoGravity(true);
     }
 
     /**
-     * Climbs straight up the middle of the wall column. The position is locked to that middle line, so
-     * the spider cannot slip off the face, and a sudden drop of more than four blocks counts as falling.
+     * Climbs straight up, locked to the middle of the wall column and flush against its face. A sudden
+     * drop of more than four blocks counts as falling off.
      */
     private void climbTick()
     {
-        if (this.centerAlongX)
-        {
-            this.mob.setPos(this.climbCenter, this.mob.getY(), this.mob.getZ());
-        }
-        else
-        {
-            this.mob.setPos(this.mob.getX(), this.mob.getY(), this.climbCenter);
-        }
+        double x = this.normalAlongX ? this.climbNormal : this.climbCenter;
+        double z = this.normalAlongX ? this.climbCenter : this.climbNormal;
         this.mob.setNoGravity(true);
         this.mob.getNavigation().stop();
         this.mob.setDeltaMovement(Vec3.ZERO);
         this.mob.setPos(this.mob.getX(), this.mob.getY() + CLIMB_SPEED, this.mob.getZ());
+        this.mob.setPos(x, this.mob.getY(), z);
         this.climbTopY = Math.max(this.climbTopY, this.mob.getY());
 
         if (this.mob.getY() < this.climbTopY - FALL_DROP)
@@ -431,13 +461,28 @@ public class SpiderRoamGoal extends Goal
         boolean atCeiling = SurfaceProbe.touching(this.mob, Direction.UP, SurfaceProbe.CONTACT_OFFSET);
         if (atCeiling || this.mob.getY() >= this.climbStopY)
         {
-            // Reached the chosen height, hold here and let the grip goal keep it there.
+            // Reached the chosen height: hold the exact position until a target shows up.
             this.climbing = false;
+            this.holding = true;
             this.attempts = 0;
+            this.holdX = x;
+            this.holdY = this.mob.getY();
+            this.holdZ = z;
             this.mob.setDeltaMovement(Vec3.ZERO);
             this.mob.setNoGravity(true);
-            this.pauseTicks = this.nextPause();
         }
+    }
+
+    /**
+     * Keeps a finished climb exactly where it stopped, so a spider can never slide off the wall or the
+     * ceiling on its own.
+     */
+    private void holdTick()
+    {
+        this.mob.getNavigation().stop();
+        this.mob.setDeltaMovement(Vec3.ZERO);
+        this.mob.setNoGravity(true);
+        this.mob.setPos(this.holdX, this.holdY, this.holdZ);
     }
 
     /**
@@ -475,22 +520,16 @@ public class SpiderRoamGoal extends Goal
         return Double.NaN;
     }
 
-    @Nullable
-    private Direction wallSide()
+    /**
+     * @return {@code true} when the spider ended its walk close enough to the drawn wall column
+     */
+    private boolean nearWall()
     {
-        BlockPos base = this.mob.blockPosition();
-        for (Direction direction : HORIZONTALS)
-        {
-            for (int height = 0; height <= WALL_HEIGHT; height++)
-            {
-                BlockPos side = base.above(height).relative(direction, WALL_REACH);
-                if (this.solidAt(side, direction))
-                {
-                    return direction;
-                }
-            }
-        }
-        return null;
+        Vec3 face = Vec3.atCenterOf(this.wall.column());
+        double gap = this.wall.direction().getAxis() == Direction.Axis.X
+                ? Math.abs(this.mob.getX() - face.x)
+                : Math.abs(this.mob.getZ() - face.z);
+        return gap <= 2.5D;
     }
 
     private boolean solidAt(BlockPos pos, Direction direction)
@@ -519,8 +558,10 @@ public class SpiderRoamGoal extends Goal
     {
         this.walking = false;
         this.climbing = false;
+        this.holding = false;
         this.wall = null;
         this.mob.getNavigation().stop();
+        this.mob.setNoGravity(false);
     }
 
     /**
