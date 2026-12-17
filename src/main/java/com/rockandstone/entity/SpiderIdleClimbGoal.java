@@ -12,25 +12,20 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Idle climbing of the crafted spiders, the same trick the vanilla cave spider uses.
+ * Idle climbing of the crafted spiders, built on the vanilla climb a spider already has.
  * <p>
- * With no target the spider walks to the foot of a wall, then keeps pushing into it. A spider is
- * climbable while it collides with a wall, so the vanilla movement lifts it up the face on its own and
- * the model looks like it is crawling. Half of the climbs stop somewhere on the wall, the other half go
- * up to the ceiling. At the end the spider is left hanging and the idle grip goal freezes it there.
+ * The goal only ever acts when the spider already touches a wall with its own body, so the normal walk
+ * and stroll stay completely untouched. Once a wall is beside it the spider is pushed into that wall,
+ * the collision makes the vanilla movement lift it upwards and the model crawls up the face. Half of the
+ * climbs stop somewhere on the wall, the other half go up to the ceiling. At the end the spider is left
+ * hanging and the idle grip goal freezes it there.
  * <p>
- * Nothing is teleported: the position is only ever changed by the normal movement code.
+ * Nothing is teleported and the position is only changed by the normal movement code.
  */
 public class SpiderIdleClimbGoal extends Goal
 {
-    /** How far away a wall may be searched for. */
-    private static final int WALL_SEARCH = 12;
-
-    /** Retry delay after an attempt could not be prepared, three seconds. */
-    private static final int RETRY_TICKS = 60;
-
-    /** Walking speed towards the foot of the wall. */
-    private static final double WALK_SPEED = 0.8D;
+    /** A wall has to be this close for the goal to take over, the spider is already touching it. */
+    private static final int WALL_REACH = 1;
 
     /** Speed of the push into the wall, the climb itself comes from the collision. */
     private static final double PUSH_SPEED = 0.6D;
@@ -48,9 +43,15 @@ public class SpiderIdleClimbGoal extends Goal
     private static final int COOLDOWN_MIN = 20 * 20;
     private static final int COOLDOWN_MAX = 60 * 20;
 
+    /** Retry delay after a climb failed, three seconds. */
+    private static final int RETRY_TICKS = 60;
+
     /** Wall climbs stop this many blocks above the start, chosen at random. */
     private static final int WALL_MIN_GAIN = 1;
     private static final int WALL_MAX_GAIN = 4;
+
+    /** Height of the wall next to the spider that is checked, so a one block ledge is no wall. */
+    private static final int WALL_CHECK_HEIGHT = 1;
 
     private static final Direction[] HORIZONTALS = {
             Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
@@ -58,10 +59,8 @@ public class SpiderIdleClimbGoal extends Goal
 
     private final Mob mob;
     private int cooldown;
-    private int navigationTicks;
     private int pressTicks;
     private int stuckTicks;
-    private boolean walking;
     private boolean pressing;
     private boolean ceilingMode;
     private double startY;
@@ -71,8 +70,6 @@ public class SpiderIdleClimbGoal extends Goal
     private Direction wallDirection;
     @Nullable
     private BlockPos wallColumn;
-    @Nullable
-    private Vec3 walkTarget;
 
     public SpiderIdleClimbGoal(Mob mob)
     {
@@ -105,8 +102,9 @@ public class SpiderIdleClimbGoal extends Goal
             this.cooldown--;
             return false;
         }
-        // Only claim movement when a reachable wall exists, otherwise the stroll has to keep running.
-        return this.drawWall();
+        // Only a wall the spider is already standing next to is used, the stroll is never interrupted
+        // somewhere in the open.
+        return this.findWallBeside();
     }
 
     @Override
@@ -117,133 +115,37 @@ public class SpiderIdleClimbGoal extends Goal
         {
             return false;
         }
-        return this.walking || this.pressing;
+        return this.pressing;
     }
 
     @Override
     public void start()
     {
-        this.walking = true;
-        this.pressing = false;
-        this.navigationTicks = 0;
+        this.pressing = true;
+        this.pressTicks = 0;
+        this.stuckTicks = 0;
+        this.startY = this.mob.getY();
+        this.lastY = this.startY;
         this.ceilingMode = this.mob.getRandom().nextBoolean();
-        if (this.walkTarget == null)
-        {
-            this.walking = false;
-            this.cooldown = RETRY_TICKS;
-            return;
-        }
-        this.mob.getNavigation().moveTo(this.walkTarget.x, this.walkTarget.y, this.walkTarget.z, WALK_SPEED);
+        this.stopY = this.startY + WALL_MIN_GAIN
+                + this.mob.getRandom().nextInt(WALL_MAX_GAIN - WALL_MIN_GAIN + 1);
+        this.mob.getNavigation().stop();
     }
 
     @Override
     public void stop()
     {
         this.mob.getNavigation().stop();
+        this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
         if (this.pressing)
         {
             this.mob.setNoGravity(false);
         }
-        this.walking = false;
         this.pressing = false;
-        this.cooldown = this.randomCooldown();
     }
 
     @Override
     public void tick()
-    {
-        if (this.walking)
-        {
-            if (this.mob.getNavigation().isInProgress() && ++this.navigationTicks <= 120)
-            {
-                return;
-            }
-            this.walking = false;
-            this.startPress();
-            return;
-        }
-        if (this.pressing)
-        {
-            this.pressTick();
-        }
-    }
-
-    /**
-     * Draws a wall column that has a free tile in front of it and stores it together with the walk
-     * target.
-     *
-     * @return {@code true} when such a wall was found
-     */
-    private boolean drawWall()
-    {
-        Direction[] directions = HORIZONTALS.clone();
-        for (int i = directions.length - 1; i > 0; i--)
-        {
-            int other = this.mob.getRandom().nextInt(i + 1);
-            Direction swap = directions[i];
-            directions[i] = directions[other];
-            directions[other] = swap;
-        }
-
-        BlockPos base = this.mob.blockPosition();
-        for (Direction direction : directions)
-        {
-            for (int distance = 2; distance <= WALL_SEARCH; distance++)
-            {
-                BlockPos column = base.relative(direction, distance);
-                if (!this.solid(column, direction))
-                {
-                    continue;
-                }
-                BlockPos tile = column.relative(direction.getOpposite());
-                if (!this.mob.level().isEmptyBlock(tile) || !this.mob.level().isEmptyBlock(tile.above()))
-                {
-                    continue;
-                }
-                // The spider has to be able to stand in front of the wall, otherwise the walk fails and
-                // the spider would stand around doing nothing.
-                BlockPos floor = tile.below();
-                BlockState below = this.mob.level().getBlockState(floor);
-                if (!below.isFaceSturdy(this.mob.level(), floor, Direction.UP))
-                {
-                    continue;
-                }
-                this.wallDirection = direction;
-                this.wallColumn = column;
-                this.walkTarget = Vec3.atBottomCenterOf(tile);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Starts pushing into the wall. The collision with the wall makes the vanilla movement lift the
-     * spider, exactly like a cave spider climbs.
-     */
-    private void startPress()
-    {
-        if (this.wallDirection == null || this.wallColumn == null || !this.wallBeside())
-        {
-            this.cooldown = RETRY_TICKS;
-            return;
-        }
-        this.startY = this.mob.getY();
-        this.lastY = this.startY;
-        this.stuckTicks = 0;
-        this.pressTicks = 0;
-        this.stopY = this.ceilingMode
-                ? startY
-                : this.startY + WALL_MIN_GAIN
-                        + this.mob.getRandom().nextInt(WALL_MAX_GAIN - WALL_MIN_GAIN + 1);
-        this.pressing = true;
-    }
-
-    /**
-     * Keeps the spider pressed into the wall. It stops at the chosen height, under a ceiling, when the
-     * wall ends, or when it cannot gain any more height.
-     */
-    private void pressTick()
     {
         if (++this.pressTicks > PRESS_TIMEOUT || !this.wallBeside())
         {
@@ -272,6 +174,8 @@ public class SpiderIdleClimbGoal extends Goal
             return;
         }
 
+        // Push into the wall: the collision with it makes the vanilla climb lift the spider, so the
+        // whole climb is done by the normal movement code and looks like a cave spider crawling.
         BlockPos body = this.wallColumn.atY(this.mob.blockPosition().getY());
         Vec3 into = Vec3.atCenterOf(body);
         this.mob.getMoveControl().setWantedPosition(into.x, this.mob.getY(), into.z, PUSH_SPEED);
@@ -284,11 +188,9 @@ public class SpiderIdleClimbGoal extends Goal
     private void finish()
     {
         this.pressing = false;
-        this.walking = false;
         this.mob.getNavigation().stop();
         this.mob.getMoveControl().setWantedPosition(this.mob.getX(), this.mob.getY(), this.mob.getZ(), 0.0D);
         this.mob.setDeltaMovement(Vec3.ZERO);
-        this.cooldown = this.randomCooldown();
 
         boolean high = this.mob.getY() > this.startY + HANG_MIN_HEIGHT;
         boolean touching = SurfaceProbe.anySurface(this.mob) != null;
@@ -296,11 +198,47 @@ public class SpiderIdleClimbGoal extends Goal
         {
             // Hanging: the idle grip goal freezes it on the surface from the next tick on.
             this.mob.setNoGravity(true);
+            this.cooldown = this.randomCooldown();
         }
         else
         {
             this.mob.setNoGravity(false);
+            this.cooldown = RETRY_TICKS;
         }
+    }
+
+    /**
+     * @return {@code true} when a wall of at least two blocks stands right next to the spider
+     */
+    private boolean findWallBeside()
+    {
+        BlockPos base = this.mob.blockPosition();
+        Direction[] directions = HORIZONTALS.clone();
+        for (int i = directions.length - 1; i > 0; i--)
+        {
+            int other = this.mob.getRandom().nextInt(i + 1);
+            Direction swap = directions[i];
+            directions[i] = directions[other];
+            directions[other] = swap;
+        }
+
+        for (Direction direction : directions)
+        {
+            BlockPos column = base.relative(direction, WALL_REACH);
+            if (!this.solid(column, direction))
+            {
+                continue;
+            }
+            // The wall has to continue upwards, otherwise there is nothing to climb.
+            if (!this.solid(column.above(WALL_CHECK_HEIGHT), direction))
+            {
+                continue;
+            }
+            this.wallDirection = direction;
+            this.wallColumn = column;
+            return true;
+        }
+        return false;
     }
 
     /**
