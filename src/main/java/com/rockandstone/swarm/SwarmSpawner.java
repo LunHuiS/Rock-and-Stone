@@ -73,6 +73,12 @@ public final class SwarmSpawner
     private static final double REFRESH_MIN_DISTANCE = 4.0D;
     private static final double REFRESH_MAX_DISTANCE = 32.0D;
 
+    /** Distance the refresh ring is centred on, most creatures appear at a medium range. */
+    private static final double REFRESH_DISTANCE_PEAK = 18.0D;
+
+    /** Standard deviation of the refresh distance inside the ring. */
+    private static final double REFRESH_DISTANCE_SPREAD = 8.0D;
+
     /** Height searched above and below the player for a block the creature can hold on to. */
     private static final int REFRESH_Y_SEARCH = 8;
 
@@ -432,8 +438,8 @@ public final class SwarmSpawner
         for (int attempt = 0; attempt < REFRESH_POSITION_ATTEMPTS; attempt++)
         {
             double angle = random.nextDouble() * Math.PI * 2.0D;
-            double distance = REFRESH_MIN_DISTANCE
-                    + random.nextDouble() * (REFRESH_MAX_DISTANCE - REFRESH_MIN_DISTANCE);
+            double distance = sampleDistance(random, REFRESH_MIN_DISTANCE, REFRESH_MAX_DISTANCE,
+                    REFRESH_DISTANCE_PEAK, REFRESH_DISTANCE_SPREAD);
             double x = center.x + Math.cos(angle) * distance;
             double z = center.z + Math.sin(angle) * distance;
             int baseY = Mth.floor(center.y);
@@ -570,9 +576,20 @@ public final class SwarmSpawner
      */
     private double sampleDistance(RandomSource random, double minDistance, double maxDistance)
     {
+        return sampleDistance(random, minDistance, maxDistance, SPAWN_DISTANCE_PEAK, SPAWN_DISTANCE_SPREAD);
+    }
+
+    /**
+     * Draws a distance from a normal distribution around the given peak. Draws outside of the ring are
+     * rejected instead of clamped, so nothing piles up on the borders; the uniform fallback is only
+     * used when the ring is narrower than the spread.
+     */
+    private double sampleDistance(RandomSource random, double minDistance, double maxDistance,
+                                  double peak, double spread)
+    {
         for (int attempt = 0; attempt < DISTANCE_SAMPLE_ATTEMPTS; attempt++)
         {
-            double distance = SPAWN_DISTANCE_PEAK + random.nextGaussian() * SPAWN_DISTANCE_SPREAD;
+            double distance = peak + random.nextGaussian() * spread;
             if (distance >= minDistance && distance <= maxDistance)
             {
                 return distance;
