@@ -56,6 +56,9 @@ public class SpiderRoamGoal extends Goal
     /** Rising speed while the spider climbs a wall. */
     private static final double CLIMB_SPEED = 0.12D;
 
+    /** How strongly the climb pulls the spider back onto the middle of its wall column. */
+    private static final double CENTER_GAIN = 0.35D;
+
     /** How far above the spider a ceiling is searched for. */
     private static final int CEILING_SCAN = 40;
 
@@ -463,9 +466,11 @@ public class SpiderRoamGoal extends Goal
 
         this.mob.setNoGravity(true);
         this.mob.getNavigation().stop();
-        this.mob.setDeltaMovement(Vec3.ZERO);
-        this.mob.setPos(this.mob.getX(), this.mob.getY() + CLIMB_SPEED, this.mob.getZ());
-        this.mob.setPos(x, this.mob.getY(), z);
+        // Rise with a real velocity instead of moving the position directly: a teleported mob glides
+        // without any movement input and that reads as drifting. The sideways part only corrects the
+        // distance to the middle line, it never pushes through the wall.
+        this.mob.setDeltaMovement((x - this.mob.getX()) * CENTER_GAIN, CLIMB_SPEED,
+                (z - this.mob.getZ()) * CENTER_GAIN);
         this.climbTopY = Math.max(this.climbTopY, this.mob.getY());
 
         if (this.mob.getY() < this.climbTopY - FALL_DROP)
