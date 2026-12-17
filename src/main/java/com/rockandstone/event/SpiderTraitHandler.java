@@ -4,9 +4,11 @@ import com.rockandstone.entity.GuardSpider;
 import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderFacing;
 import com.rockandstone.entity.SpiderIdleGripGoal;
+import com.rockandstone.entity.SurfaceProbe;
 import com.rockandstone.entity.SwarmSenseGoal;
 import com.rockandstone.swarm.SwarmManager;
 import java.util.List;
+import net.minecraft.core.Direction;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -18,6 +20,7 @@ import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.CaveSpider;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
@@ -94,6 +97,9 @@ public final class SpiderTraitHandler
 
     /** Set while this handler hands out targets, so the resulting events do not rally again. */
     private static boolean rallying;
+
+    /** Fraction of the sideways motion that survives a tick while a spider hangs on a ceiling. */
+    private static final double CEILING_HOLD_DAMPING = 0.2D;
 
     private SpiderTraitHandler()
     {
@@ -213,8 +219,46 @@ public final class SpiderTraitHandler
         }
         if (event.getEntity() instanceof Spider spider)
         {
+            holdOnSurface(spider);
             SpiderFacing.tick(spider);
         }
+    }
+
+    /**
+     * A ceiling is the mirror image of a floor for a spider: it walks along the ceiling and only leaves
+     * it at a vertical wall. Gravity is switched off while the spider hangs under a block, so a
+     * freshly spawned swarm creature cannot drop off the ceiling before a goal grabs it. Reaching the
+     * ground or a wall hands the surface back to the climbing goals.
+     */
+    private static void holdOnSurface(Spider spider)
+    {
+        if (spider.isPassenger() || spider.isInWater() || spider.isInLava())
+        {
+            return;
+        }
+
+        if (spider.onGround())
+        {
+            if (spider.isNoGravity())
+            {
+                spider.setNoGravity(false);
+            }
+            return;
+        }
+
+        if (!SurfaceProbe.touching(spider, Direction.UP, SurfaceProbe.CONTACT_OFFSET))
+        {
+            // Nothing above and nothing around: the mob is falling, so gravity has to come back.
+            if (spider.isNoGravity() && SurfaceProbe.anySurface(spider) == null)
+            {
+                spider.setNoGravity(false);
+            }
+            return;
+        }
+
+        spider.setNoGravity(true);
+        Vec3 motion = spider.getDeltaMovement();
+        spider.setDeltaMovement(motion.x * CEILING_HOLD_DAMPING, 0.0D, motion.z * CEILING_HOLD_DAMPING);
     }
 
     /**
