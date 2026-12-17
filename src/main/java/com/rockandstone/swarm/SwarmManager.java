@@ -5,8 +5,10 @@ import com.rockandstone.event.SpiderTraitHandler;
 import com.rockandstone.config.RockAndStoneConfig;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
@@ -134,6 +136,12 @@ public final class SwarmManager
     /** Last seen position and stall time of every swarm creature, keyed by entity id. */
     private final Map<UUID, Stall> stalls = new HashMap<>();
 
+    /**
+     * Players that were counted in the swarm area when the event started. Only they may inherit the
+     * anchor when the anchor player dies.
+     */
+    private final Set<UUID> participants = new HashSet<>();
+
     /** Huge level of the running swarm, {@code 0} for a normal one. */
     private int huge;
 
@@ -236,6 +244,8 @@ public final class SwarmManager
         this.musicStopAtTick = -1L;
         this.spawner.clear();
         this.judgeTicks.clear();
+        this.stalls.clear();
+        this.participants.clear();
         this.x = 0;
         this.cachedAlive = 0;
         return killed;
@@ -697,25 +707,37 @@ public final class SwarmManager
     }
 
     /**
-     * Keeps the spawn centre on the anchor and inherits the event to the nearest valid player when
-     * the anchor logs off or changes dimension.
+     * Keeps the spawn centre on the anchor and inherits the event when the anchor logs off, changes
+     * dimension or dies. A dead anchor in a single player world cancels the swarm; in a multiplayer
+     * world the event moves to one of the players that were counted when it started, and ends when
+     * nobody is left to take it.
      *
      * @return {@code false} when the event was cancelled
      */
     private boolean refreshAnchor(ServerLevel level)
     {
         ServerPlayer anchorPlayer = this.anchorPlayer();
-        if (anchorPlayer != null && anchorPlayer.level() == level)
+        if (anchorPlayer != null && anchorPlayer.level() == level && anchorPlayer.isAlive())
         {
             this.center = anchorPlayer.position();
             return true;
         }
 
-        UUID heir = this.findInheritor(level);
+        boolean died = anchorPlayer != null && !anchorPlayer.isAlive();
+        // A dead anchor only hands the event to the players that were part of the swarm from the start.
+        UUID heir = this.findInheritor(level, died ? this.participants : null);
         if (heir == null)
         {
-            LOGGER.info("No valid player within range, the swarm is cancelled");
-            this.cancelSwarm();
+            if (died && this.server.getPlayerList().getPlayerCount() > 1)
+            {
+                LOGGER.info("The anchor died and no other participant is left, the swarm ends");
+                this.finishSwarm();
+            }
+            else
+            {
+                LOGGER.info("No valid player within range, the swarm is cancelled");
+                this.cancelSwarm();
+            }
             return false;
         }
 
@@ -728,8 +750,12 @@ public final class SwarmManager
         return true;
     }
 
+    /**
+     * @param allowed players that may take over the event, {@code null} to accept every player
+     * @return the nearest valid player to the swarm centre, or {@code null} when there is none
+     */
     @Nullable
-    private UUID findInheritor(ServerLevel level)
+    private UUID findInheritor(ServerLevel level, @Nullable Set<UUID> allowed)
     {
         double max = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get();
         double maxSqr = max * max;
@@ -738,6 +764,10 @@ public final class SwarmManager
 
         for (ServerPlayer player : level.players())
         {
+            if (!player.isAlive() || (allowed != null && !allowed.contains(player.getUUID())))
+            {
+                continue;
+            }
             if (RockAndStoneConfig.EXCLUDE_CREATIVE_AND_SPECTATOR.get() && (player.isCreative() || player.isSpectator()))
             {
                 continue;
@@ -839,6 +869,18 @@ public final class SwarmManager
         this.aliveCacheUntil = 0L;
         this.stalls.clear();
 
+        // Remember who was counted for this swarm, only those players may inherit it later.
+        this.participants.clear();
+        double participantRange = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get();
+        double participantRangeSqr = participantRange * participantRange;
+        for (ServerPlayer player : level.players())
+        {
+            if (!player.isSpectator() && player.position().distanceToSqr(center) <= participantRangeSqr)
+            {
+                this.participants.add(player.getUUID());
+            }
+        }
+
         // The music has to be audible before the first creature shows up, a forced swarm starts at once.
         this.music.stop(null);
         this.musicStartTick = this.server.getTickCount() + Math.max(0, warningTicks - MUSIC_LEAD_TICKS);
@@ -862,6 +904,7 @@ public final class SwarmManager
         this.spawner.clear();
         this.judgeTicks.clear();
         this.stalls.clear();
+        this.participants.clear();
         this.x = 0;
         this.releaseSurvivors();
         LOGGER.info("Glyphid swarm finished");
@@ -903,6 +946,8 @@ public final class SwarmManager
         this.musicStopAtTick = -1L;
         this.spawner.clear();
         this.judgeTicks.clear();
+        this.stalls.clear();
+        this.participants.clear();
         this.x = 0;
         this.lastSwarmEndTick = this.server.getTickCount();
         LOGGER.info("Glyphid swarm cancelled, {} creatures removed", cleaned);
