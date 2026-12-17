@@ -2,6 +2,7 @@ package com.rockandstone.entity;
 
 import com.rockandstone.swarm.SwarmManager;
 import java.util.EnumSet;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -45,7 +46,10 @@ public class SpiderIdleGripGoal extends Goal
         {
             return false;
         }
-        if (this.mob.onGround())
+        // A spider standing on a floor is never idle-clinging, even when a leaked gravity flag made it
+        // report that it is not on the ground. This used to freeze spiders in place.
+        if (this.mob.onGround()
+                || SurfaceProbe.touching(this.mob, Direction.DOWN, SurfaceProbe.CONTACT_OFFSET))
         {
             return false;
         }

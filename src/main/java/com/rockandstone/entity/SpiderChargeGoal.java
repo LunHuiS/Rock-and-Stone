@@ -309,8 +309,10 @@ public class SpiderChargeGoal extends Goal
     @Override
     public void stop()
     {
-        // Never leave a floating mob behind, unless it is still glued to a surface.
-        if (!this.touchingAnyBlock())
+        // Never leave a floating mob behind, unless it is still glued to a surface. Standing on a
+        // floor counts as released as well: keeping the gravity off there used to leave the spider
+        // hovering on the spot, which the idle goals read as clinging and froze it forever.
+        if (this.mob.onGround() || !this.touchingAnyBlock())
         {
             this.mob.setNoGravity(false);
         }
