@@ -60,7 +60,8 @@ public final class SwarmMusicPriority
 
     /**
      * Vanilla keeps its own handle on the current track, so stopping the manager is what actually
-     * silences a song that slipped in before the swarm track started.
+     * silences a song that slipped in before the swarm track started. The tick also advances the
+     * music window of the swarm track.
      */
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event)
@@ -70,6 +71,7 @@ public final class SwarmMusicPriority
             return;
         }
 
+        ClientSwarmMusic.tick();
         if (!ClientSwarmMusic.isPlaying())
         {
             reported = false;
