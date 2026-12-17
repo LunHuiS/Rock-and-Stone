@@ -145,27 +145,73 @@ public class SpiderRoamGoal extends Goal
     }
 
     /**
-     * Draws one point of the 32x32x32 box and one surface kind at a ratio of one to one to one, then
-     * looks for a standing spot of that kind around the drawn point.
+     * Draws one point of the 32x32x32 box and one surface kind at a ratio of one to one to one. Most
+     * of that box is solid rock, so the point is pulled back towards the spider until it reaches open
+     * space, and the standing spot is taken from there.
      */
     @Nullable
     private Vec3 pickDestination()
     {
         Spot spot = Spot.values()[this.mob.getRandom().nextInt(Spot.values().length)];
-        BlockPos center = this.mob.blockPosition().offset(
-                this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS,
-                this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS,
-                this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS);
-
         for (int attempt = 0; attempt < SPOT_ATTEMPTS; attempt++)
         {
-            BlockPos pos = center.offset(
-                    this.mob.getRandom().nextInt(3) - 1,
-                    this.mob.getRandom().nextInt(3) - 1,
-                    this.mob.getRandom().nextInt(3) - 1);
-            if (this.matches(pos, spot))
+            BlockPos point = this.mob.blockPosition().offset(
+                    this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS,
+                    this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS,
+                    this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS);
+            BlockPos found = this.spotTowards(point, spot);
+            if (found != null)
             {
-                return Vec3.atBottomCenterOf(pos);
+                return Vec3.atBottomCenterOf(found);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Walks from the drawn point back towards the spider and returns the first standing spot of the
+     * requested kind. The spider itself stands in open space, so this always finds a reachable place
+     * instead of a spot buried in stone.
+     */
+    @Nullable
+    private BlockPos spotTowards(BlockPos point, Spot spot)
+    {
+        Vec3 from = Vec3.atCenterOf(point);
+        Vec3 direction = this.mob.position().subtract(from);
+        double length = direction.length();
+        if (length < 1.0E-4D)
+        {
+            return null;
+        }
+        direction = direction.scale(1.0D / length);
+        for (double travelled = 0.0D; travelled < length; travelled += 1.0D)
+        {
+            BlockPos standing = this.standingAt(BlockPos.containing(from.add(direction.scale(travelled))));
+            if (standing != null && this.matches(standing, spot))
+            {
+                return standing;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @return the standing spot closest to the given block, or {@code null} when it is buried
+     */
+    @Nullable
+    private BlockPos standingAt(BlockPos pos)
+    {
+        for (int offset = 1; offset >= -2; offset--)
+        {
+            BlockPos candidate = pos.above(offset);
+            if (!this.mob.level().isEmptyBlock(candidate) || !this.mob.level().isEmptyBlock(candidate.above()))
+            {
+                continue;
+            }
+            BlockPos below = candidate.below();
+            if (this.mob.level().getBlockState(below).isFaceSturdy(this.mob.level(), below, Direction.UP))
+            {
+                return candidate;
             }
         }
         return null;

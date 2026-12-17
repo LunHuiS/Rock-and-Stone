@@ -224,6 +224,13 @@ public final class SpiderTraitHandler
         }
         if (event.getEntity() instanceof Spider spider)
         {
+            // Gravity belongs to the grip goals: they switch it off again during their own tick while
+            // the spider really hangs on a wall or a ceiling. Clearing it first every tick means a
+            // spider can never keep hovering after it left its surface or after another goal took over.
+            if (spider.isNoGravity() && !spider.isPassenger())
+            {
+                spider.setNoGravity(false);
+            }
             SpiderFacing.tick(spider);
         }
     }
