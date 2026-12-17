@@ -48,15 +48,3 @@ This mod is **completely free** and will not be used for any commercial purpose,
 | Display Name | Rock and Stone |
 | Language | Java 17 |
 | License | MIT (original code) + DRG IP owned by Ghost Ship Games |
-
----
-
-## 🛠️ Setup & Build
-
-(TBD)
-
----
-
-## 📝 Changelog
-
-(TBD)
