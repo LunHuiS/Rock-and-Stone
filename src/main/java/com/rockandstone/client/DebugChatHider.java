@@ -1,15 +1,14 @@
 package com.rockandstone.client;
 
 import com.rockandstone.RockAndStoneMod;
-import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ClientChatEvent;
+import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * Temporary debugging helper: hides the chat right after the player sends a line, so the chat never
- * covers the view while testing.
+ * Temporary debugging helper: hides the whole chat of the client, so nothing typed or received shows up
+ * in the chat bar while testing.
  * <p>
  * REMOVE THIS CLASS once the debugging is done, it has no effect on the gameplay.
  */
@@ -21,10 +20,9 @@ public final class DebugChatHider
     }
 
     @SubscribeEvent
-    public static void onClientChat(ClientChatEvent event)
+    public static void onChatReceived(ClientChatReceivedEvent event)
     {
-        Minecraft minecraft = Minecraft.getInstance();
-        minecraft.gui.getChat().clearMessages(true);
-        minecraft.setScreen(null);
+        // Every line, including the echo of what the player sent, is dropped before it reaches the chat.
+        event.setCanceled(true);
     }
 }
