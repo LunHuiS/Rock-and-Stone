@@ -31,6 +31,6 @@ public final class ModSounds
     private static RegistryObject<SoundEvent> register(String name)
     {
         return SOUND_EVENTS.register(name,
-                () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(RockAndStoneMod.MOD_ID, name)));
+                () -> SoundEvent.createVariableRangeEvent(ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, name)));
     }
 }

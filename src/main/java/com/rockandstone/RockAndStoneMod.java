@@ -13,7 +13,6 @@ import com.rockandstone.registry.ModEntities;
 import com.rockandstone.registry.ModSounds;
 import com.rockandstone.swarm.SwarmManager;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -34,14 +33,12 @@ public class RockAndStoneMod
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public RockAndStoneMod()
+    public RockAndStoneMod(FMLJavaModLoadingContext context)
     {
-        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, RockAndStoneConfig.SPEC);
+        context.registerConfig(ModConfig.Type.COMMON, RockAndStoneConfig.SPEC);
         SwarmNetwork.register();
-        // Forge 1.20.1 only instantiates a mod through its no-argument constructor, so the mod event
-        // bus is fetched from the loading context instead of being injected.
-        ModEntities.register(FMLJavaModLoadingContext.get().getModEventBus());
-        ModSounds.register(FMLJavaModLoadingContext.get().getModEventBus());
+        ModEntities.register(context.getModEventBus());
+        ModSounds.register(context.getModEventBus());
 
         MinecraftForge.EVENT_BUS.register(SpiderTraitHandler.class);
         MinecraftForge.EVENT_BUS.register(SpiderCollisionHandler.class);

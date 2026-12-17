@@ -13,7 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 public class GuardSpiderRenderer extends MobRenderer<GuardSpider, GuardSpiderModel<GuardSpider>>
 {
     private static final ResourceLocation TEXTURE =
-            new ResourceLocation(RockAndStoneMod.MOD_ID, "textures/entity/guard_spider.png");
+            ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "textures/entity/guard_spider.png");
 
     public GuardSpiderRenderer(EntityRendererProvider.Context context)
     {

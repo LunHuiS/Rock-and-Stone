@@ -1,0 +1,19 @@
+# Normalise every text file to LF in the repository, the working tree keeps the platform ending.
+* text=auto
+
+# Source and build scripts are always LF, even on Windows checkouts.
+*.java text eol=lf
+*.gradle text eol=lf
+*.properties text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+*.mcmeta text eol=lf
+*.md text eol=lf
+*.bat text eol=crlf
+gradlew text eol=lf
+
+# Binary assets must never be converted or diffed as text.
+*.jar binary
+*.png binary
+*.ogg binary
+*.ttf binary

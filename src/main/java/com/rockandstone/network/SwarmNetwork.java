@@ -19,7 +19,7 @@ public final class SwarmNetwork
     private static final String PROTOCOL = "1";
 
     private static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
-            .named(new ResourceLocation(RockAndStoneMod.MOD_ID, "swarm"))
+            .named(ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "swarm"))
             .networkProtocolVersion(() -> PROTOCOL)
             .clientAcceptedVersions(PROTOCOL::equals)
             .serverAcceptedVersions(PROTOCOL::equals)

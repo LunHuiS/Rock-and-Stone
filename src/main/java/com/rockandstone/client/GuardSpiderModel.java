@@ -28,7 +28,7 @@ import net.minecraft.util.Mth;
 public class GuardSpiderModel<T extends GuardSpider> extends SwarmSpiderModel<T>
 {
     public static final ModelLayerLocation LAYER =
-            new ModelLayerLocation(new ResourceLocation(RockAndStoneMod.MOD_ID, "guard_spider"), "main");
+            new ModelLayerLocation(ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "guard_spider"), "main");
 
     /** Roll that raises the short shin of the bent foreleg, the apex of the inverted V. */
     private static final float FORELEG_KNEE_ROLL = 0.55F;

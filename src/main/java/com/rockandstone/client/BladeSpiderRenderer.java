@@ -13,7 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 public class BladeSpiderRenderer extends MobRenderer<BladeSpider, GuardSpiderModel<BladeSpider>>
 {
     private static final ResourceLocation TEXTURE =
-            new ResourceLocation(RockAndStoneMod.MOD_ID, "textures/entity/blade_spider.png");
+            ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "textures/entity/blade_spider.png");
 
     public BladeSpiderRenderer(EntityRendererProvider.Context context)
     {

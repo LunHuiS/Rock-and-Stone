@@ -26,7 +26,7 @@ import net.minecraft.resources.ResourceLocation;
 public class BladeSpiderModel<T extends BladeSpider> extends GuardSpiderModel<T>
 {
     public static final ModelLayerLocation LAYER =
-            new ModelLayerLocation(new ResourceLocation(RockAndStoneMod.MOD_ID, "blade_spider"), "main");
+            new ModelLayerLocation(ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "blade_spider"), "main");
 
     private final Map<GuardSpiderPart, ModelPart> legFlesh = new EnumMap<>(GuardSpiderPart.class);
 

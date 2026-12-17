@@ -33,7 +33,7 @@ public final class ModEntities
             () -> EntityType.Builder.of(GuardSpider::new, MobCategory.MONSTER)
                     .sized(1.4F, 0.9F)
                     .clientTrackingRange(8)
-                    .build(new ResourceLocation(RockAndStoneMod.MOD_ID, "guard_spider").toString()));
+                    .build(ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "guard_spider").toString()));
 
     public static final RegistryObject<Item> GUARD_SPIDER_SPAWN_EGG = ITEMS.register("guard_spider_spawn_egg",
             () -> new ForgeSpawnEggItem(GUARD_SPIDER, 0x3B2E20, 0xD9C46A, new Item.Properties()));
@@ -43,7 +43,7 @@ public final class ModEntities
             () -> EntityType.Builder.of(BladeSpider::new, MobCategory.MONSTER)
                     .sized(1.4F, 0.9F)
                     .clientTrackingRange(8)
-                    .build(new ResourceLocation(RockAndStoneMod.MOD_ID, "blade_spider").toString()));
+                    .build(ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "blade_spider").toString()));
 
     public static final RegistryObject<Item> BLADE_SPIDER_SPAWN_EGG = ITEMS.register("blade_spider_spawn_egg",
             () -> new ForgeSpawnEggItem(BLADE_SPIDER, 0x2A1D12, 0xEDEDED, new Item.Properties()));

@@ -24,7 +24,7 @@ import net.minecraftforge.fml.common.Mod;
 public final class SwarmAnnouncerOverlay implements IGuiOverlay
 {
     private static final ResourceLocation PORTRAIT =
-            new ResourceLocation(RockAndStoneMod.MOD_ID, "textures/gui/announcer.png");
+            ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "textures/gui/announcer.png");
 
     /** Side length of the portrait, the image is drawn one to one so it stays pixel sharp. */
     private static final int PORTRAIT_SIZE = 32;

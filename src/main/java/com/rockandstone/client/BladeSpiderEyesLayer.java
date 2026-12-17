@@ -13,7 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 public class BladeSpiderEyesLayer<T extends BladeSpider> extends EyesLayer<T, GuardSpiderModel<T>>
 {
     private static final RenderType EYES = RenderType.eyes(
-            new ResourceLocation(RockAndStoneMod.MOD_ID, "textures/entity/blade_spider_eyes.png"));
+            ResourceLocation.tryBuild(RockAndStoneMod.MOD_ID, "textures/entity/blade_spider_eyes.png"));
 
     public BladeSpiderEyesLayer(RenderLayerParent<T, GuardSpiderModel<T>> parent)
     {
