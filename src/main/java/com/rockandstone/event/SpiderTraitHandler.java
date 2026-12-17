@@ -7,7 +7,10 @@ import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SurfaceProbe;
 import com.rockandstone.entity.SwarmSenseGoal;
 import com.rockandstone.swarm.SwarmManager;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.effect.MobEffects;
@@ -20,7 +23,9 @@ import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.CaveSpider;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
@@ -100,6 +105,13 @@ public final class SpiderTraitHandler
 
     /** Fraction of the sideways motion that survives a tick while a spider hangs on a ceiling. */
     private static final double CEILING_HOLD_DAMPING = 0.2D;
+
+    /**
+     * Ceiling plane every spider is currently glued to, keyed by the entity. The value remembers the
+     * height of the ceiling contact and the last position that was below a ceiling block, so a spider
+     * can neither fall off the ceiling nor float away from it: the only way down is a vertical wall.
+     */
+    private static final Map<Spider, CeilingHold> CEILING_HOLDS = new WeakHashMap<>();
 
     private SpiderTraitHandler()
     {
@@ -225,30 +237,34 @@ public final class SpiderTraitHandler
     }
 
     /**
-     * A ceiling is the mirror image of a floor for a spider: it walks along the ceiling and only leaves
-     * it at a vertical wall. Gravity is switched off while the spider hangs under a block, so a
-     * freshly spawned swarm creature cannot drop off the ceiling before a goal grabs it. Reaching the
-     * ground or a wall hands the surface back to the climbing goals.
+     * A ceiling is the mirror image of a floor for a spider: it walks along the plane and only leaves
+     * it at a vertical wall. This runs before the AI, so gravity is already switched off when the mob
+     * moves, and the ground path finder cannot drag it off the block it hangs on.
      */
     private static void holdOnSurface(Spider spider)
     {
-        if (spider.isPassenger() || spider.isInWater() || spider.isInLava())
+        if (spider.isRemoved() || spider.isPassenger() || spider.isInWater() || spider.isInLava())
         {
+            CEILING_HOLDS.remove(spider);
             return;
         }
 
         if (spider.onGround())
         {
-            if (spider.isNoGravity())
+            if (CEILING_HOLDS.remove(spider) != null && spider.isNoGravity())
             {
                 spider.setNoGravity(false);
             }
             return;
         }
 
-        if (!SurfaceProbe.touching(spider, Direction.UP, SurfaceProbe.CONTACT_OFFSET))
+        if (SurfaceProbe.touching(spider, Direction.UP, SurfaceProbe.CONTACT_OFFSET))
         {
-            // Nothing above and nothing around: the mob is falling, so gravity has to come back.
+            CEILING_HOLDS.put(spider, new CeilingHold(spider.getBoundingBox().maxY, spider.getX(), spider.getZ()));
+        }
+        else if (!CEILING_HOLDS.containsKey(spider))
+        {
+            // Nothing above and not attached to a ceiling: a normal mob that is falling.
             if (spider.isNoGravity() && SurfaceProbe.anySurface(spider) == null)
             {
                 spider.setNoGravity(false);
@@ -256,9 +272,81 @@ public final class SpiderTraitHandler
             return;
         }
 
+        if (SurfaceProbe.touchingWall(spider))
+        {
+            // A vertical wall is the only way down: the climbing goals take over from here.
+            CEILING_HOLDS.remove(spider);
+            return;
+        }
+
         spider.setNoGravity(true);
+        spider.getNavigation().stop();
         Vec3 motion = spider.getDeltaMovement();
         spider.setDeltaMovement(motion.x * CEILING_HOLD_DAMPING, 0.0D, motion.z * CEILING_HOLD_DAMPING);
+    }
+
+    /**
+     * Enforces the ceiling plane after all AI and movement of the tick. A spider below a ceiling block
+     * keeps the height of that block no matter what pushes it, a spider that reached the end of the
+     * ceiling slides down a vertical wall, and a spider at an edge without a wall stays on the plane
+     * instead of dropping off.
+     */
+    @SubscribeEvent
+    public static void onLevelTick(TickEvent.LevelTickEvent event)
+    {
+        if (event.phase != TickEvent.Phase.END || event.level.isClientSide() || CEILING_HOLDS.isEmpty())
+        {
+            return;
+        }
+
+        Iterator<Map.Entry<Spider, CeilingHold>> iterator = CEILING_HOLDS.entrySet().iterator();
+        while (iterator.hasNext())
+        {
+            Map.Entry<Spider, CeilingHold> entry = iterator.next();
+            Spider spider = entry.getKey();
+            if (spider.level() != event.level)
+            {
+                continue;
+            }
+            if (spider.isRemoved() || !spider.isAlive() || spider.onGround())
+            {
+                iterator.remove();
+                continue;
+            }
+            if (SurfaceProbe.touchingWall(spider))
+            {
+                // The ceiling ends at a wall: the climbing goals take the spider down the wall.
+                iterator.remove();
+                continue;
+            }
+
+            CeilingHold hold = entry.getValue();
+            if (SurfaceProbe.touching(spider, Direction.UP, SurfaceProbe.CONTACT_OFFSET))
+            {
+                AABB box = spider.getBoundingBox();
+                if (box.maxY < hold.planeY())
+                {
+                    spider.setPos(spider.getX(), spider.getY() + (hold.planeY() - box.maxY), spider.getZ());
+                }
+            }
+            else
+            {
+                // No ceiling and no wall: stay on the plane instead of falling into open air.
+                spider.setPos(hold.x(), hold.planeY() - spider.getBbHeight(), hold.z());
+            }
+
+            spider.setNoGravity(true);
+            Vec3 motion = spider.getDeltaMovement();
+            if (motion.y < 0.0D)
+            {
+                spider.setDeltaMovement(motion.x, 0.0D, motion.z);
+            }
+        }
+    }
+
+    /** Ceiling contact height and last position below a ceiling block of one glued spider. */
+    private record CeilingHold(double planeY, double x, double z)
+    {
     }
 
     /**
