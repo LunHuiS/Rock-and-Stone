@@ -2,7 +2,6 @@ package com.rockandstone.entity;
 
 import com.rockandstone.swarm.SwarmManager;
 import java.util.EnumSet;
-import net.minecraft.core.Direction;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -50,14 +49,7 @@ public class SpiderIdleGripGoal extends Goal
         {
             return false;
         }
-        // A spider that is climbing is not idle yet, freezing it would stop it mid wall.
-        if (Math.abs(this.mob.getDeltaMovement().y) > 0.02D)
-        {
-            return false;
-        }
-        // Only walls and ceilings freeze a spider, a floor under its feet must never hold it in place.
-        Direction surface = SurfaceProbe.anySurface(this.mob);
-        return surface != null && surface != Direction.DOWN;
+        return SurfaceProbe.anySurface(this.mob) != null;
     }
 
     @Override

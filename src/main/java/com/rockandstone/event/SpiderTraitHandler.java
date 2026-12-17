@@ -4,7 +4,6 @@ import com.rockandstone.entity.GuardSpider;
 import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderFacing;
 import com.rockandstone.entity.SpiderIdleGripGoal;
-import com.rockandstone.entity.SpiderRoamGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
 import com.rockandstone.swarm.SwarmManager;
 import java.util.List;
@@ -93,9 +92,6 @@ public final class SpiderTraitHandler
     /** Priority of the stroll goal, the slot the vanilla spider uses for it as well. */
     private static final int STROLL_GOAL_PRIORITY = 6;
 
-    /** Priority of the roam goal, above the stroll so the enhanced destination always wins. */
-    private static final int ROAM_GOAL_PRIORITY = 4;
-
     /** Set while this handler hands out targets, so the resulting events do not rally again. */
     private static boolean rallying;
 
@@ -148,22 +144,6 @@ public final class SpiderTraitHandler
         if (!hasGoal(spider, WaterAvoidingRandomStrollGoal.class))
         {
             spider.goalSelector.addGoal(STROLL_GOAL_PRIORITY, new WaterAvoidingRandomStrollGoal(spider, STROLL_SPEED));
-        }
-
-        // Every spider gets one idle role: roam the ground or climb towards the ceiling. The tag is
-        // checked again so a spider keeps its role for its whole life.
-        if (!spider.getTags().contains(SpiderRoamGoal.ROAM_TAG)
-                && !spider.getTags().contains(SpiderRoamGoal.CEILING_TAG))
-        {
-            spider.addTag(spider.getRandom().nextInt(3) == 0
-                    ? SpiderRoamGoal.ROAM_TAG
-                    : SpiderRoamGoal.CEILING_TAG);
-        }
-
-        // Every spider, cave spiders included, runs the idle behaviour of its role.
-        if (!hasGoal(spider, SpiderRoamGoal.class))
-        {
-            spider.goalSelector.addGoal(ROAM_GOAL_PRIORITY, new SpiderRoamGoal(spider));
         }
 
         // A spider must crawl along the blocks and never jump, so its leap goal is dropped. Cave
@@ -233,13 +213,6 @@ public final class SpiderTraitHandler
         }
         if (event.getEntity() instanceof Spider spider)
         {
-            // Gravity belongs to the grip goals: they switch it off again during their own tick while
-            // the spider really hangs on a wall or a ceiling. Clearing it first every tick means a
-            // spider can never keep hovering after it left its surface or after another goal took over.
-            if (spider.isNoGravity() && !spider.isPassenger())
-            {
-                spider.setNoGravity(false);
-            }
             SpiderFacing.tick(spider);
         }
     }
