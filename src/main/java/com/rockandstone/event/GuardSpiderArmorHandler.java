@@ -93,7 +93,6 @@ public final class GuardSpiderArmorHandler
         {
             // A guard sleeve soaks the hit first: only the damage beyond its remaining armour health
             // reaches the body. A blade has no such pool, it just keeps the half damage forever.
-            spider.spawnFrontLegHitEffect(part);
             event.setAmount(spider.usesFrontLegArmorPool()
                     ? spider.absorbFrontLegDamage(part, taken)
                     : taken);

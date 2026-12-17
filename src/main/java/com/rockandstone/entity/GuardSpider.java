@@ -2,7 +2,6 @@ package com.rockandstone.entity;
 
 import java.util.UUID;
 import net.minecraft.core.particles.DustParticleOptions;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -339,27 +338,6 @@ public class GuardSpider extends Spider
         return BASE_ARMOR;
     }
 
-    /**
-     * Throws a short burst of chitin and sparks where an armoured front leg took a hit. While the
-     * shield is up the burst sits on the arm in front of the head, so a hit on the face reads as a hit
-     * on the arm that caught it.
-     */
-    public void spawnFrontLegHitEffect(GuardSpiderPart part)
-    {
-        if (!(this.level() instanceof ServerLevel level))
-        {
-            return;
-        }
-
-        Vec3 center = this.isGuarding()
-                ? GuardSpiderHitbox.guardingArmCenter(this, part)
-                : GuardSpiderHitbox.center(this, part);
-        level.sendParticles(new DustParticleOptions(SHELL_PARTICLE_COLOR, SHELL_PARTICLE_SCALE),
-                center.x, center.y, center.z, 8, 0.16D, 0.16D, 0.16D, 0.02D);
-        level.sendParticles(ParticleTypes.CRIT,
-                center.x, center.y, center.z, 4, 0.12D, 0.12D, 0.12D, 0.0D);
-    }
-
     private void spawnShellDebris(GuardSpiderPart part)
     {
         if (!(this.level() instanceof ServerLevel level))
@@ -367,7 +345,11 @@ public class GuardSpider extends Spider
             return;
         }
 
-        Vec3 center = GuardSpiderHitbox.center(this, part);
+        // A front leg is held in front of the head while the face guard is up, so its debris belongs
+        // on the raised arm instead of the resting leg position.
+        Vec3 center = part.isFrontLeg() && this.isGuarding()
+                ? GuardSpiderHitbox.guardingArmCenter(this, part)
+                : GuardSpiderHitbox.center(this, part);
         level.sendParticles(new DustParticleOptions(SHELL_PARTICLE_COLOR, SHELL_PARTICLE_SCALE),
                 center.x, center.y, center.z, 12, 0.25D, 0.2D, 0.25D, 0.12D);
         level.sendParticles(new DustParticleOptions(FLESH_PARTICLE_COLOR, FLESH_PARTICLE_SCALE),
