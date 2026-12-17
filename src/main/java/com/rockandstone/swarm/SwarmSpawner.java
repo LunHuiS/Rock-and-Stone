@@ -6,10 +6,13 @@ import com.rockandstone.registry.ModEntities;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.UUID;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -21,6 +24,7 @@ import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -62,7 +66,25 @@ public final class SwarmSpawner
     /** Draws tried for a distance inside the configured ring before falling back to a uniform one. */
     private static final int DISTANCE_SAMPLE_ATTEMPTS = 8;
 
+    /** Delay before a creature that could not reach a player appears again, five seconds. */
+    private static final int REFRESH_DELAY_TICKS = 5 * 20;
+
+    /** Ring around the player in which a refreshed creature reappears. */
+    private static final double REFRESH_MIN_DISTANCE = 4.0D;
+    private static final double REFRESH_MAX_DISTANCE = 32.0D;
+
+    /** Height searched above and below the player for a block the creature can hold on to. */
+    private static final int REFRESH_Y_SEARCH = 8;
+
+    /** Draws tried to find a legal spot inside the refresh ring. */
+    private static final int REFRESH_POSITION_ATTEMPTS = 24;
+
+    /** A refresh that cannot be placed this long after it was due is dropped. */
+    private static final int REFRESH_TIMEOUT_TICKS = 10 * 20;
+
     private final List<PlannedSpawn> planned = new ArrayList<>();
+
+    private final List<Refresh> refreshes = new ArrayList<>();
 
     /**
      * @return {@code true} while creatures of the current wave are still waiting for their spawn tick
@@ -73,11 +95,35 @@ public final class SwarmSpawner
     }
 
     /**
+     * @return amount of creatures that are waiting to be spawned closer to a player
+     */
+    public int pendingRefreshes()
+    {
+        return this.refreshes.size();
+    }
+
+    /**
      * Drops all pending spawns.
      */
     public void clear()
     {
         this.planned.clear();
+        this.refreshes.clear();
+    }
+
+    /**
+     * Schedules a creature that is cut off from the player to appear near it again, five seconds
+     * later and telegraphed by particles. The saved data keeps the individual itself, with its health,
+     * effects and tags.
+     *
+     * @param player the player the creature could not reach
+     * @param data   saved data of that individual
+     */
+    public void planRefresh(ServerLevel level, Player player, EntityType<? extends Spider> type,
+                            CompoundTag data, RandomSource random)
+    {
+        this.refreshes.add(new Refresh(level.getGameTime() + REFRESH_DELAY_TICKS, player.getUUID(),
+                player.position(), type, data, random.nextInt(3)));
     }
 
     /**
@@ -278,6 +324,8 @@ public final class SwarmSpawner
      */
     public void tick(ServerLevel level)
     {
+        this.tickRefreshes(level);
+
         if (this.planned.isEmpty())
         {
             return;
@@ -293,7 +341,7 @@ public final class SwarmSpawner
 
             if (!spawn.particlesSent && now >= spawn.spawnTick - lead)
             {
-                emitParticles(level, spawn);
+                this.emitParticles(level, spawn.position, spawn.particleMode);
                 spawn.particlesSent = true;
             }
 
@@ -302,25 +350,133 @@ public final class SwarmSpawner
                 if (!spawn.natural || spawnNaturalPositionAt(level, BlockPos.containing(spawn.position),
                         spawn.type, spawn.ceiling, level.getRandom()) != null)
                 {
-                    spawnCreature(level, spawn);
+                    this.spawnCreature(level, spawn);
                 }
                 iterator.remove();
             }
         }
     }
 
-    private void emitParticles(ServerLevel level, PlannedSpawn spawn)
+    /**
+     * Advances the creatures that were removed because they could not reach their player. The spot is
+     * picked when the particles start, so it follows a player who moved in the meantime.
+     */
+    private void tickRefreshes(ServerLevel level)
     {
-        double x = spawn.position.x;
-        double y = spawn.position.y + 0.5D;
-        double z = spawn.position.z;
+        if (this.refreshes.isEmpty())
+        {
+            return;
+        }
 
-        if (spawn.particleMode == MODE_BLACK || spawn.particleMode == MODE_MIXED)
+        long now = level.getGameTime();
+        long lead = RockAndStoneConfig.PARTICLE_LEAD_SECONDS.get() * 20L;
+        Iterator<Refresh> iterator = this.refreshes.iterator();
+        while (iterator.hasNext())
+        {
+            Refresh refresh = iterator.next();
+            if (now > refresh.spawnTick + REFRESH_TIMEOUT_TICKS)
+            {
+                iterator.remove();
+                continue;
+            }
+
+            if (refresh.position == null)
+            {
+                if (now < refresh.spawnTick - lead)
+                {
+                    continue;
+                }
+                Player player = level.getPlayerByUUID(refresh.player);
+                if (player == null || !player.isAlive() || player.isSpectator() || player.level() != level)
+                {
+                    // The player left or died, any other player in the area is fine as well.
+                    player = level.getNearestPlayer(refresh.origin.x, refresh.origin.y, refresh.origin.z, 128.0D, false);
+                }
+                if (player == null)
+                {
+                    continue;
+                }
+                refresh.position = this.findRefreshPosition(level, player.position(), refresh.type, level.getRandom());
+                if (refresh.position == null)
+                {
+                    continue;
+                }
+                this.emitParticles(level, refresh.position, refresh.particleMode);
+            }
+
+            if (now >= refresh.spawnTick)
+            {
+                this.spawnRefresh(level, refresh);
+                iterator.remove();
+            }
+        }
+    }
+
+    /**
+     * @return a legal spot four to thirty two blocks around the player, or {@code null} when none was
+     * found
+     */
+    @Nullable
+    private Vec3 findRefreshPosition(ServerLevel level, Vec3 center, EntityType<? extends Spider> type,
+                                     RandomSource random)
+    {
+        for (int attempt = 0; attempt < REFRESH_POSITION_ATTEMPTS; attempt++)
+        {
+            double angle = random.nextDouble() * Math.PI * 2.0D;
+            double distance = REFRESH_MIN_DISTANCE
+                    + random.nextDouble() * (REFRESH_MAX_DISTANCE - REFRESH_MIN_DISTANCE);
+            double x = center.x + Math.cos(angle) * distance;
+            double z = center.z + Math.sin(angle) * distance;
+            int baseY = Mth.floor(center.y);
+            for (int offset = 0; offset <= REFRESH_Y_SEARCH * 2; offset++)
+            {
+                int y = baseY + (offset % 2 == 0 ? offset / 2 : -(offset + 1) / 2);
+                BlockPos pos = BlockPos.containing(x, y, z);
+                Vec3 position = spawnPositionAt(level, pos, type, false);
+                if (position == null)
+                {
+                    position = spawnPositionAt(level, pos, type, true);
+                }
+                if (position != null)
+                {
+                    return position;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void spawnRefresh(ServerLevel level, Refresh refresh)
+    {
+        Spider spider = refresh.type.create(level);
+        if (spider == null)
+        {
+            return;
+        }
+
+        // The saved data restores the individual: health, effects, name and the swarm tag.
+        spider.load(refresh.data);
+        spider.moveTo(refresh.position.x, refresh.position.y, refresh.position.z,
+                level.getRandom().nextFloat() * 360.0F, 0.0F);
+        spider.setDeltaMovement(Vec3.ZERO);
+        // A creature that was glued to a surface must fall freely at its new spot.
+        spider.setNoGravity(false);
+        spider.addTag(SwarmManager.SWARM_TAG);
+        level.addFreshEntity(spider);
+    }
+
+    private void emitParticles(ServerLevel level, Vec3 position, int particleMode)
+    {
+        double x = position.x;
+        double y = position.y + 0.5D;
+        double z = position.z;
+
+        if (particleMode == MODE_BLACK || particleMode == MODE_MIXED)
         {
             level.sendParticles(new DustParticleOptions(PARTICLE_BLACK, PARTICLE_SCALE),
                     x, y, z, PARTICLE_COUNT, 0.45D, 0.5D, 0.45D, 0.0D);
         }
-        if (spawn.particleMode == MODE_GRAY || spawn.particleMode == MODE_MIXED)
+        if (particleMode == MODE_GRAY || particleMode == MODE_MIXED)
         {
             level.sendParticles(new DustParticleOptions(PARTICLE_GRAY, PARTICLE_SCALE),
                     x, y, z, PARTICLE_COUNT, 0.45D, 0.5D, 0.45D, 0.0D);
@@ -634,6 +790,33 @@ public final class SwarmSpawner
             }
         }
         return cheapest;
+    }
+
+    /**
+     * One creature that was cut off from the fight and is spawned again near a player. The spawn spot
+     * stays {@code null} until the particles start, so it follows the player.
+     */
+    private static final class Refresh
+    {
+        private final long spawnTick;
+        private final UUID player;
+        private final Vec3 origin;
+        private final EntityType<? extends Spider> type;
+        private final CompoundTag data;
+        private final int particleMode;
+        @Nullable
+        private Vec3 position;
+
+        private Refresh(long spawnTick, UUID player, Vec3 origin, EntityType<? extends Spider> type,
+                        CompoundTag data, int particleMode)
+        {
+            this.spawnTick = spawnTick;
+            this.player = player;
+            this.origin = origin;
+            this.type = type;
+            this.data = data;
+            this.particleMode = particleMode;
+        }
     }
 
     private static final class PlannedSpawn

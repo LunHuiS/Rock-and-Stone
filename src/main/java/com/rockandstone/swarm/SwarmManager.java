@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -18,6 +19,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -73,7 +75,16 @@ public final class SwarmManager
     private static final double STALL_EPSILON_SQR = 1.0E-4D;
 
     /** Speed of the dash that frees a stuck creature. */
-    private static final double DASH_SPEED = 0.6D;    /** The music keeps playing this long after the final wave announcement has been displayed. */
+    private static final double DASH_SPEED = 0.6D;
+
+    /** Dashes without closing in on the player before a creature is spawned closer instead. */
+    private static final int REFRESH_DASH_LIMIT = 3;
+
+    /** Distance gained towards the player that counts as progress and resets the dash counter. */
+    private static final double REFRESH_PROGRESS = 1.0D;
+
+    /** A creature closer than this dot product to a player's view direction is seen by that player. */
+    private static final double REFRESH_VIEW_DOT = 0.0D;    /** The music keeps playing this long after the final wave announcement has been displayed. */
     private static final int MUSIC_TAIL_TICKS = 20 * TICKS_PER_SECOND;
 
     @Nullable
@@ -388,6 +399,10 @@ public final class SwarmManager
      * A creature that made no progress for five seconds and is not within thirty two blocks of a
      * player is stuck on an edge it cannot path around: it dashes into a random direction and asks for
      * a fresh path at once, so it never stays frozen far away from the fight.
+     * <p>
+     * A creature that needed {@value #REFRESH_DASH_LIMIT} such dashes without getting any closer to
+     * its player is truly cut off. It is removed and reappears near the player five seconds later,
+     * unless a player is watching it at that moment.
      */
     private void checkStall(Spider spider, @Nullable Player nearest)
     {
@@ -412,18 +427,89 @@ public final class SwarmManager
 
         stall.ticks = 0;
         stall.position = position;
+
+        double distance = nearest == null ? Double.MAX_VALUE : Math.sqrt(nearest.distanceToSqr(spider));
+        if (stall.dashes == 0 || distance < stall.referenceDistance - REFRESH_PROGRESS)
+        {
+            // Everything that was tried so far brought the creature closer, count from here again.
+            stall.dashes = 0;
+            stall.referenceDistance = distance;
+        }
+        stall.dashes++;
+
+        if (stall.dashes >= REFRESH_DASH_LIMIT && nearest != null && !isSeenByAnyPlayer(spider))
+        {
+            this.refreshStuckCreature(spider, nearest);
+            return;
+        }
+
         double angle = spider.getRandom().nextDouble() * Math.PI * 2.0D;
         spider.setDeltaMovement(Math.cos(angle) * DASH_SPEED, 0.25D, Math.sin(angle) * DASH_SPEED);
         spider.getNavigation().recomputePath();
     }
 
     /**
-     * Position and stall counter of one swarm creature.
+     * Removes a creature that cannot reach its player and hands it to the spawner, which brings the
+     * same individual back near the player after a short delay and telegraphs it with particles.
+     */
+    private void refreshStuckCreature(Spider spider, Player nearest)
+    {
+        Level level = spider.level();
+        if (!(level instanceof ServerLevel))
+        {
+            return;
+        }
+
+        Player target = nearest.isAlive() && !nearest.isSpectator() ? nearest : this.anchorPlayer();
+        if (target == null || target.level() != level)
+        {
+            return;
+        }
+
+        CompoundTag data = spider.saveWithoutId(new CompoundTag());
+        @SuppressWarnings("unchecked")
+        EntityType<? extends Spider> type = (EntityType<? extends Spider>) spider.getType();
+        this.spawner.planRefresh((ServerLevel) level, target, type, data, this.random);
+
+        this.stalls.remove(spider.getUUID());
+        LOGGER.info("Glyphid stuck for {} dashes removed and refreshed near {}", REFRESH_DASH_LIMIT, target.getName().getString());
+        spider.discard();
+    }
+
+    /**
+     * @return {@code true} when a player can see the creature, either in the front of their view or
+     * through the block in between
+     */
+    private static boolean isSeenByAnyPlayer(Spider spider)
+    {
+        Vec3 centre = spider.position().add(0.0D, spider.getBbHeight() * 0.5D, 0.0D);
+        for (Player player : spider.level().players())
+        {
+            if (!player.isAlive() || player.isSpectator() || !player.hasLineOfSight(spider))
+            {
+                continue;
+            }
+            Vec3 toSpider = centre.subtract(player.getEyePosition());
+            if (toSpider.lengthSqr() < 1.0E-4D
+                    || toSpider.normalize().dot(player.getViewVector(1.0F)) > REFRESH_VIEW_DOT)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Position, stall counter and dash history of one swarm creature.
      */
     private static final class Stall
     {
         private Vec3 position;
         private int ticks;
+        private int dashes;
+
+        /** Distance to the player at the first dash of the current run, {@code +inf} before that. */
+        private double referenceDistance = Double.MAX_VALUE;
 
         private Stall(Vec3 position)
         {
@@ -491,6 +577,9 @@ public final class SwarmManager
 
         this.tickMusic(level);
         this.tickHunting(level);
+        // Also advances the creatures that are waiting to be spawned closer, independent of the wave
+        // state the swarm is currently in.
+        this.spawner.tick(level);
 
         switch (this.state)
         {
@@ -501,7 +590,6 @@ public final class SwarmManager
                 }
                 break;
             case GENERATING:
-                this.spawner.tick(level);
                 if (!this.spawner.isGenerating())
                 {
                     this.onWaveSpawned(level);
@@ -754,9 +842,12 @@ public final class SwarmManager
     private int aliveCount(ServerLevel level)
     {
         long now = this.server.getTickCount();
+        // A creature that is waiting to be spawned closer still belongs to the swarm, so its wave is
+        // not over yet either.
+        int waiting = this.spawner.pendingRefreshes();
         if (now < this.aliveCacheUntil)
         {
-            return this.cachedAlive;
+            return this.cachedAlive + waiting;
         }
 
         double radius = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get() + 64.0D;
@@ -765,7 +856,7 @@ public final class SwarmManager
                 .getEntitiesOfClass(Spider.class, area, spider -> spider.isAlive() && spider.getTags().contains(SWARM_TAG))
                 .size();
         this.aliveCacheUntil = now + ALIVE_CACHE_TICKS;
-        return this.cachedAlive;
+        return this.cachedAlive + waiting;
     }
 
     private static int killSwarmCreatures(MinecraftServer server)
