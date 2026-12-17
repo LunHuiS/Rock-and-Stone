@@ -64,7 +64,6 @@ public final class ClientSwarmMusic
 
     public static void receive(byte action)
     {
-        LOGGER.info("Swarm music action {} received", action);
         if (action == SwarmMusicPacket.START)
         {
             blocking = true;

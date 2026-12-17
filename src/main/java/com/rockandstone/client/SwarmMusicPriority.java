@@ -1,6 +1,5 @@
 package com.rockandstone.client;
 
-import com.mojang.logging.LogUtils;
 import com.rockandstone.RockAndStoneMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -11,7 +10,6 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import org.slf4j.Logger;
 
 /**
  * Gives the swarm track the highest music priority.
@@ -24,11 +22,6 @@ import org.slf4j.Logger;
 @Mod.EventBusSubscriber(modid = RockAndStoneMod.MOD_ID, value = Dist.CLIENT)
 public final class SwarmMusicPriority
 {
-    private static final Logger LOGGER = LogUtils.getLogger();
-
-    /** One log line per swarm, so a missing block can be traced without flooding the log. */
-    private static boolean reported;
-
     private SwarmMusicPriority()
     {
     }
@@ -50,11 +43,6 @@ public final class SwarmMusicPriority
         if (instance.getSource() == SoundSource.MUSIC)
         {
             event.setResult(Event.Result.DENY);
-            if (!reported)
-            {
-                reported = true;
-                LOGGER.info("Swarm music blocked another track: {}", event.getName());
-            }
         }
     }
 
@@ -74,7 +62,6 @@ public final class SwarmMusicPriority
         ClientSwarmMusic.tick();
         if (!ClientSwarmMusic.isPlaying())
         {
-            reported = false;
             return;
         }
 

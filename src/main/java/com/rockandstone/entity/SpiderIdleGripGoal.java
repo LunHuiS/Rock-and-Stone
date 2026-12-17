@@ -11,9 +11,9 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Keeps idle spiders glued to the surface they are standing on.
  * <p>
- * A spider that is not on the ground but touches a wall or a ceiling (for example a swarm spider that
- * spawned on the ceiling) stays attached instead of dropping down, and waits there exactly like a
- * spider idling on flat ground. As soon as a target appears the charge goal takes over again.
+ * A spider that is not on the ground but touches a wall or a ceiling (for example one that spawned
+ * under a ceiling or finished a climb) stays attached instead of dropping down, and waits there exactly
+ * like a spider idling on flat ground. As soon as a target appears the charge goal takes over again.
  */
 public class SpiderIdleGripGoal extends Goal
 {
