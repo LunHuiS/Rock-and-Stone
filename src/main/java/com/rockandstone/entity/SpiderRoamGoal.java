@@ -135,6 +135,10 @@ public class SpiderRoamGoal extends Goal
         {
             return false;
         }
+        if (this.mob.getTags().contains(SwarmManager.SWARM_TAG))
+        {
+            return false;
+        }
         // A climb or a finished climb keeps control while the spider is off the ground.
         return this.holding || this.climbing || this.canUse();
     }
@@ -154,7 +158,8 @@ public class SpiderRoamGoal extends Goal
         this.mob.getNavigation().stop();
         this.walking = false;
         LivingEntity target = this.mob.getTarget();
-        boolean hostile = target != null && target.isAlive();
+        boolean hostile = (target != null && target.isAlive())
+                || this.mob.getTags().contains(SwarmManager.SWARM_TAG);
         if (this.climbing)
         {
             this.climbing = false;
@@ -391,9 +396,12 @@ public class SpiderRoamGoal extends Goal
             this.countFailure();
             return;
         }
-        double ceiling = this.ceilingAbove();
+        // The ceiling and the top of the wall are both measured on the wall column itself, otherwise
+        // the spider can climb past the end of its wall and stop in mid air.
+        double ceiling = this.ceilingAbove(this.wall.column());
+        double wallTop = this.wallTop(this.wall.column());
         double start = this.mob.getY();
-        double top = ceiling - this.mob.getBbHeight();
+        double top = Math.min(ceiling - this.mob.getBbHeight(), wallTop - this.mob.getBbHeight());
         if (Double.isNaN(ceiling) || top <= start + 0.5D)
         {
             this.countFailure();
@@ -445,6 +453,15 @@ public class SpiderRoamGoal extends Goal
     {
         double x = this.normalAlongX ? this.climbNormal : this.climbCenter;
         double z = this.normalAlongX ? this.climbCenter : this.climbNormal;
+
+        // The wall ends here, hold at the top instead of climbing into empty air.
+        BlockPos beside = this.wall.column().atY(this.mob.blockPosition().getY());
+        if (!this.solidAt(beside, this.wall.direction()))
+        {
+            this.settle(x, z);
+            return;
+        }
+
         this.mob.setNoGravity(true);
         this.mob.getNavigation().stop();
         this.mob.setDeltaMovement(Vec3.ZERO);
@@ -461,16 +478,24 @@ public class SpiderRoamGoal extends Goal
         boolean atCeiling = SurfaceProbe.touching(this.mob, Direction.UP, SurfaceProbe.CONTACT_OFFSET);
         if (atCeiling || this.mob.getY() >= this.climbStopY)
         {
-            // Reached the chosen height: hold the exact position until a target shows up.
-            this.climbing = false;
-            this.holding = true;
-            this.attempts = 0;
-            this.holdX = x;
-            this.holdY = this.mob.getY();
-            this.holdZ = z;
-            this.mob.setDeltaMovement(Vec3.ZERO);
-            this.mob.setNoGravity(true);
+            this.settle(x, z);
         }
+    }
+
+    /**
+     * Ends the climb and holds the exact position until a target shows up.
+     */
+    private void settle(double x, double z)
+    {
+        this.climbing = false;
+        this.holding = true;
+        this.attempts = 0;
+        this.holdX = x;
+        this.holdY = this.mob.getY();
+        this.holdZ = z;
+        this.mob.setDeltaMovement(Vec3.ZERO);
+        this.mob.setNoGravity(true);
+        this.mob.setPos(x, this.holdY, z);
     }
 
     /**
@@ -503,14 +528,14 @@ public class SpiderRoamGoal extends Goal
     }
 
     /**
-     * @return the height of the first solid ceiling above the spider, or {@code NaN} when there is none
+     * @return the height of the first solid ceiling above the given wall column, or {@code NaN} when
+     * there is none
      */
-    private double ceilingAbove()
+    private double ceilingAbove(BlockPos column)
     {
-        BlockPos base = this.mob.blockPosition().above(2);
-        for (int height = 0; height <= CEILING_SCAN; height++)
+        for (int height = 2; height <= CEILING_SCAN; height++)
         {
-            BlockPos pos = base.above(height);
+            BlockPos pos = column.above(height);
             BlockState state = this.mob.level().getBlockState(pos);
             if (state.isFaceSturdy(this.mob.level(), pos, Direction.DOWN))
             {
@@ -518,6 +543,19 @@ public class SpiderRoamGoal extends Goal
             }
         }
         return Double.NaN;
+    }
+
+    /**
+     * @return the height of the first block above the end of the wall column
+     */
+    private double wallTop(BlockPos column)
+    {
+        int height = 0;
+        while (height < CEILING_SCAN && this.solidAt(column.above(height), this.wall.direction()))
+        {
+            height++;
+        }
+        return column.getY() + height;
     }
 
     /**
