@@ -84,7 +84,7 @@ public final class SpiderTraitHandler
     private static final double SPIDER_ARMOR = 1.0D;
 
     /** Radius in blocks in which a spider that found prey rallies the spiders around it. */
-    private static final double GROUP_AGGRO_RANGE = 32.0D;
+    private static final double GROUP_AGGRO_RANGE = 16.0D;
 
     /** Stroll speed of an idle spider, the same value the vanilla goal uses. */
     private static final double STROLL_SPEED = 0.8D;
@@ -186,7 +186,11 @@ public final class SpiderTraitHandler
         {
             for (Spider other : pack)
             {
-                other.setTarget(target);
+                // A spider outside of a swarm never picks up prey it cannot see, not even from a rally.
+                if (other.getTags().contains(SwarmManager.SWARM_TAG) || other.hasLineOfSight(target))
+                {
+                    other.setTarget(target);
+                }
             }
         }
         finally
