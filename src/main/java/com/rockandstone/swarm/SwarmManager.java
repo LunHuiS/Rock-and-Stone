@@ -19,6 +19,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -56,7 +57,11 @@ public final class SwarmManager
     /** The music starts this long before the first wave appears. */
     private static final int MUSIC_LEAD_TICKS = 3 * TICKS_PER_SECOND;
 
-    /** The music keeps playing this long after the final wave announcement has been displayed. */
+    /** How far a swarm creature looks for a player before it heads for the anchor instead. */
+    private static final double HUNT_RANGE = 128.0D;
+
+    /** Ticks between two target assignments, the creatures do not need a new one every tick. */
+    private static final int HUNT_INTERVAL_TICKS = 10;    /** The music keeps playing this long after the final wave announcement has been displayed. */
     private static final int MUSIC_TAIL_TICKS = 20 * TICKS_PER_SECOND;
 
     @Nullable
@@ -94,6 +99,9 @@ public final class SwarmManager
 
     /** Tick at which the swarm music is stopped at the latest, {@code -1} when it is not scheduled. */
     private long musicStopAtTick = -1L;
+
+    /** Countdown of the hunting target refresh. */
+    private int huntTimer;
 
     /** Huge level of the running swarm, {@code 0} for a normal one. */
     private int huge;
@@ -329,6 +337,38 @@ public final class SwarmManager
     }
 
     /**
+     * Keeps every swarm creature running at a player, whether it has aggro or not: the nearest player
+     * within {@value #HUNT_RANGE} blocks, else the anchor player. Only when neither can be found does
+     * the creature fall back to roaming on its own.
+     */
+    private void tickHunting(ServerLevel level)
+    {
+        if (++this.huntTimer < HUNT_INTERVAL_TICKS)
+        {
+            return;
+        }
+        this.huntTimer = 0;
+
+        double radius = RockAndStoneConfig.MAX_DISTANCE_FROM_PLAYER.get() + 64.0D;
+        AABB area = new AABB(this.center, this.center).inflate(radius);
+        ServerPlayer anchor = this.anchorPlayer();
+
+        for (Spider spider : level.getEntitiesOfClass(Spider.class, area,
+                spider -> spider.isAlive() && spider.getTags().contains(SWARM_TAG)))
+        {
+            Player nearest = level.getNearestPlayer(spider, HUNT_RANGE);
+            if (nearest != null && nearest.isAlive() && !nearest.isSpectator())
+            {
+                spider.setTarget(nearest);
+            }
+            else if (anchor != null && anchor.isAlive())
+            {
+                spider.getNavigation().moveTo(anchor, 1.0D);
+            }
+        }
+    }
+
+    /**
      * Runs the swarm music: starts it shortly before the first wave, repeats it while the swarm is
      * still going and stops it as soon as the last wave is almost dead or the final announcement is
      * over for a while.
@@ -387,6 +427,7 @@ public final class SwarmManager
         }
 
         this.tickMusic(level);
+        this.tickHunting(level);
 
         switch (this.state)
         {
