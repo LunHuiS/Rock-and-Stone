@@ -150,8 +150,17 @@ public final class SpiderTraitHandler
             spider.goalSelector.addGoal(STROLL_GOAL_PRIORITY, new WaterAvoidingRandomStrollGoal(spider, STROLL_SPEED));
         }
 
-        // Every spider, cave spiders included, roams to points drawn from a 32x32x32 box with the
-        // floor, wall and ceiling variants at a ratio of one to one to one.
+        // Every spider gets one idle role: roam the ground or climb towards the ceiling. The tag is
+        // checked again so a spider keeps its role for its whole life.
+        if (!spider.getTags().contains(SpiderRoamGoal.ROAM_TAG)
+                && !spider.getTags().contains(SpiderRoamGoal.CEILING_TAG))
+        {
+            spider.addTag(spider.getRandom().nextInt(3) == 0
+                    ? SpiderRoamGoal.ROAM_TAG
+                    : SpiderRoamGoal.CEILING_TAG);
+        }
+
+        // Every spider, cave spiders included, runs the idle behaviour of its role.
         if (!hasGoal(spider, SpiderRoamGoal.class))
         {
             spider.goalSelector.addGoal(ROAM_GOAL_PRIORITY, new SpiderRoamGoal(spider));

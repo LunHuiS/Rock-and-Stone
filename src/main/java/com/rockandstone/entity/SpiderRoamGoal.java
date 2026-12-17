@@ -12,36 +12,61 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Idle roaming of every spider.
- * <p>
- * Every destination is drawn uniformly from a 32x32x32 box around the spider, no gaussian and no
- * nearest-first. The spot the spider wants to stand on is a plain floor, the foot of a vertical wall
- * or a place under a low ceiling at a ratio of one to one to one. Everything else, the clinging and
- * the charge AI, is left untouched.
+ * Idle behaviour of every spider, split into two roles that are stored as tags on the entity:
+ * <ul>
+ *     <li>{@link #ROAM_TAG}: walks to random spots inside a 32x32x32 box. The first break lasts up to
+ *     twenty seconds, every later one twenty to sixty seconds.</li>
+ *     <li>{@link #CEILING_TAG}: climbs a wall towards the ceiling. Half of the climbs go all the way
+ *     up, the other half stop once the remaining distance to the ceiling drops below a random
+ *     threshold. A failed climb draws a new wall block and tries again until the spider comes to rest.</li>
+ * </ul>
+ * While climbing the spider is locked to the middle of the wall column, so it cannot slip off the
+ * surface. Clinging is still owned by {@link SpiderIdleGripGoal}.
  */
 public class SpiderRoamGoal extends Goal
 {
+    /** Tag of a spider that roams the ground. */
+    public static final String ROAM_TAG = "rockandstone_roam";
+
+    /** Tag of a spider that climbs towards the ceiling. */
+    public static final String CEILING_TAG = "rockandstone_ceiling";
+
     /** Half size of the destination box, so the whole box is 32x32x32 blocks. */
     private static final int SEARCH_RADIUS = 16;
 
-    /** Draws tried for one destination before the spider waits again. */
-    private static final int SPOT_ATTEMPTS = 24;
+    /** Half size of the box a wall is looked for in, 32 blocks to every side. */
+    private static final int WALL_SEARCH_RADIUS = 32;
+
+    /** Draws tried for one roam destination before the spider waits again. */
+    private static final int SPOT_ATTEMPTS = 8;
 
     /** Walking speed, the same value the vanilla stroll uses. */
-    private static final double SPEED = 0.8D;
+    private static final double WALK_SPEED = 0.8D;
 
-    /** Shortest and longest pause between two destinations. */
-    private static final int PAUSE_MIN_TICKS = 20;
-    private static final int PAUSE_MAX_TICKS = 120;
+    /** First break of a roaming spider, up to twenty seconds. */
+    private static final int FIRST_PAUSE_TICKS = 20 * 20;
+
+    /** Later breaks of a roaming spider, twenty to sixty seconds. */
+    private static final int PAUSE_MIN_TICKS = 20 * 20;
+    private static final int PAUSE_MAX_TICKS = 60 * 20;
 
     /** Ticks a walk to a destination may last before it is dropped. */
     private static final int NAVIGATION_TIMEOUT_TICKS = 400;
 
-    /** Ticks the spider pushes into a wall, the vanilla climb does the rest. */
-    private static final int PUSH_MAX_TICKS = 240;
+    /** Rising speed while the spider climbs a wall. */
+    private static final double CLIMB_SPEED = 0.12D;
 
     /** How far above the spider a ceiling is searched for. */
     private static final int CEILING_SCAN = 40;
+
+    /** A spider wider than this needs a wall of at least two blocks and climbs their middle. */
+    private static final double MEDIUM_WIDTH = 1.45D;
+
+    /** How often a ceiling spider draws a new wall before it gives up for a while. */
+    private static final int CLIMB_ATTEMPTS = 8;
+
+    /** A drop this far below the highest point of the climb counts as falling off. */
+    private static final double FALL_DROP = 4.0D;
 
     /** A spot counts as the foot of a wall when a solid block is this close next to it. */
     private static final int WALL_REACH = 1;
@@ -53,21 +78,21 @@ public class SpiderRoamGoal extends Goal
             Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST
     };
 
-    private enum Spot
-    {
-        FLOOR,
-        CEILING
-    }
-
     private final Mob mob;
     private int pauseTicks;
     private int navigationTicks;
-    private int pushTicks;
-    private double pushStopY;
-    private boolean moving;
-    private boolean pushing;
+    private int attempts;
+    private boolean firstBreak = true;
+    private boolean walking;
+    private boolean climbing;
     @Nullable
-    private Spot destinationKind;
+    private Vec3 walkTarget;
+    @Nullable
+    private Wall wall;
+    private double climbStopY;
+    private double climbTopY;
+    private double climbCenter;
+    private boolean centerAlongX;
 
     public SpiderRoamGoal(Mob mob)
     {
@@ -78,7 +103,7 @@ public class SpiderRoamGoal extends Goal
     @Override
     public boolean canUse()
     {
-        // Swarm creatures hunt, and a spider with a target does not roam.
+        // Swarm creatures hunt, and a spider with a target does not idle.
         if (this.mob.getTags().contains(SwarmManager.SWARM_TAG))
         {
             return false;
@@ -90,6 +115,7 @@ public class SpiderRoamGoal extends Goal
         LivingEntity target = this.mob.getTarget();
         if (target != null && target.isAlive())
         {
+            this.reset();
             return false;
         }
         return this.mob.onGround();
@@ -98,15 +124,21 @@ public class SpiderRoamGoal extends Goal
     @Override
     public boolean canContinueToUse()
     {
-        // Keep control while the spider climbs the wall, the walk itself starts from the ground.
-        return this.pushing || this.canUse();
+        LivingEntity target = this.mob.getTarget();
+        if (target != null && target.isAlive())
+        {
+            return false;
+        }
+        // A climb keeps control while the spider is off the ground, the walk itself starts on it.
+        return this.climbing || this.canUse();
     }
 
     @Override
     public void start()
     {
-        this.pauseTicks = this.randomPause();
-        this.moving = false;
+        this.pauseTicks = this.nextPause();
+        this.walking = false;
+        this.climbing = false;
         this.navigationTicks = 0;
     }
 
@@ -114,32 +146,38 @@ public class SpiderRoamGoal extends Goal
     public void stop()
     {
         this.mob.getNavigation().stop();
-        this.moving = false;
-        this.pushing = false;
+        this.walking = false;
+        if (this.climbing)
+        {
+            this.climbing = false;
+            this.mob.setNoGravity(false);
+        }
     }
 
     @Override
     public void tick()
     {
-        if (this.pushing)
+        if (this.climbing)
         {
-            this.pushTick();
+            this.climbTick();
             return;
         }
 
-        if (this.moving)
+        if (this.walking)
         {
-            if (!this.mob.getNavigation().isInProgress() || ++this.navigationTicks > NAVIGATION_TIMEOUT_TICKS)
+            if (this.mob.getNavigation().isInProgress() && ++this.navigationTicks <= NAVIGATION_TIMEOUT_TICKS)
             {
-                this.moving = false;
-                this.navigationTicks = 0;
-                // Arrived at the foot of a wall or under a ceiling: push into the wall so the vanilla
-                // climbing carries the spider up, then the grip goal freezes it there.
-                if (this.destinationKind != Spot.FLOOR && this.startPush())
-                {
-                    return;
-                }
-                this.pauseTicks = this.randomPause();
+                return;
+            }
+            this.walking = false;
+            this.navigationTicks = 0;
+            if (this.isCeiling())
+            {
+                this.startClimb();
+            }
+            else
+            {
+                this.pauseTicks = this.nextPause();
             }
             return;
         }
@@ -148,55 +186,58 @@ public class SpiderRoamGoal extends Goal
         {
             return;
         }
-        this.pauseTicks = this.randomPause();
+        if (this.isCeiling())
+        {
+            this.beginClimb();
+        }
+        else
+        {
+            this.beginRoam();
+        }
+    }
 
-        Vec3 destination = this.pickDestination();
+    // ------------------------------------------------------------------
+    // Roaming
+    // ------------------------------------------------------------------
+
+    private void beginRoam()
+    {
+        this.pauseTicks = this.nextPause();
+        Vec3 destination = this.pickRoamDestination();
         if (destination == null)
         {
             return;
         }
-        this.mob.getNavigation().moveTo(destination.x, destination.y, destination.z, SPEED);
-        this.moving = true;
+        this.walkTarget = destination;
+        this.mob.getNavigation().moveTo(destination.x, destination.y, destination.z, WALK_SPEED);
+        this.walking = true;
         this.navigationTicks = 0;
     }
 
-    private int randomPause()
-    {
-        return PAUSE_MIN_TICKS + this.mob.getRandom().nextInt(PAUSE_MAX_TICKS - PAUSE_MIN_TICKS + 1);
-    }
-
     /**
-     * Draws one point of the 32x32x32 box. Two out of three destinations are a climb towards the
-     * ceiling, one out of three stays on the floor. Most of that box is solid rock, so the point is
-     * pulled back towards the spider until it reaches open space, and the standing spot is taken there.
+     * Draws one point of the 32x32x32 box. Most of that box is solid rock, so the point is pulled back
+     * towards the spider until it reaches open space, and the standing spot is taken from there.
      */
     @Nullable
-    private Vec3 pickDestination()
+    private Vec3 pickRoamDestination()
     {
-        Spot spot = this.mob.getRandom().nextInt(3) == 0 ? Spot.FLOOR : Spot.CEILING;
         for (int attempt = 0; attempt < SPOT_ATTEMPTS; attempt++)
         {
             BlockPos point = this.mob.blockPosition().offset(
                     this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS,
                     this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS,
                     this.mob.getRandom().nextInt(SEARCH_RADIUS * 2 + 1) - SEARCH_RADIUS);
-            BlockPos found = this.spotTowards(point, spot);
+            BlockPos found = this.spotTowards(point);
             if (found != null)
             {
-                this.destinationKind = spot;
                 return Vec3.atBottomCenterOf(found);
             }
         }
         return null;
     }
 
-    /**
-     * Walks from the drawn point back towards the spider and returns the first standing spot of the
-     * requested kind. The spider itself stands in open space, so this always finds a reachable place
-     * instead of a spot buried in stone.
-     */
     @Nullable
-    private BlockPos spotTowards(BlockPos point, Spot spot)
+    private BlockPos spotTowards(BlockPos point)
     {
         Vec3 from = Vec3.atCenterOf(point);
         Vec3 direction = this.mob.position().subtract(from);
@@ -209,7 +250,7 @@ public class SpiderRoamGoal extends Goal
         for (double travelled = 0.0D; travelled < length; travelled += 1.0D)
         {
             BlockPos standing = this.standingAt(BlockPos.containing(from.add(direction.scale(travelled))));
-            if (standing != null && this.matches(standing, spot))
+            if (standing != null)
             {
                 return standing;
             }
@@ -217,9 +258,6 @@ public class SpiderRoamGoal extends Goal
         return null;
     }
 
-    /**
-     * @return the standing spot closest to the given block, or {@code null} when it is buried
-     */
     @Nullable
     private BlockPos standingAt(BlockPos pos)
     {
@@ -239,56 +277,184 @@ public class SpiderRoamGoal extends Goal
         return null;
     }
 
+    // ------------------------------------------------------------------
+    // Climbing towards the ceiling
+    // ------------------------------------------------------------------
+
     /**
-     * Starts climbing towards the ceiling. Half of the climbs stop at a fully random height below the
-     * ceiling, the other half go all the way up.
-     *
-     * @return {@code true} when a wall and a ceiling were found and the climb started
+     * Draws a wall block up to 32 blocks away, walks to its foot and then climbs.
      */
-    private boolean startPush()
+    private void beginClimb()
     {
-        if (this.wallSide() == null)
+        this.pauseTicks = this.nextPause();
+        Wall found = this.findWall();
+        if (found == null)
+        {
+            this.countFailure();
+            return;
+        }
+        this.wall = found;
+        this.walkTarget = Vec3.atBottomCenterOf(found.tile());
+        this.mob.getNavigation().moveTo(this.walkTarget.x, this.walkTarget.y, this.walkTarget.z, WALK_SPEED);
+        this.walking = true;
+        this.navigationTicks = 0;
+    }
+
+    /**
+     * @return a wall block with a free tile in front of it, or {@code null} when there is none
+     */
+    @Nullable
+    private Wall findWall()
+    {
+        BlockPos base = this.mob.blockPosition();
+        Direction[] directions = HORIZONTALS.clone();
+        for (int i = directions.length - 1; i > 0; i--)
+        {
+            int other = this.mob.getRandom().nextInt(i + 1);
+            Direction swap = directions[i];
+            directions[i] = directions[other];
+            directions[other] = swap;
+        }
+
+        for (Direction direction : directions)
+        {
+            // Start somewhere inside the radius so the nearest wall is not always taken first.
+            int start = 2 + this.mob.getRandom().nextInt(WALL_SEARCH_RADIUS - 1);
+            for (int step = 0; step < 2; step++)
+            {
+                int from = step == 0 ? start : start - 1;
+                int to = step == 0 ? WALL_SEARCH_RADIUS : 2;
+                int delta = step == 0 ? 1 : -1;
+                for (int distance = from; step == 0 ? distance <= to : distance >= to; distance += delta)
+                {
+                    BlockPos column = base.relative(direction, distance);
+                    if (!this.climbableColumn(column, direction))
+                    {
+                        continue;
+                    }
+                    BlockPos tile = column.relative(direction.getOpposite());
+                    BlockPos standing = this.standingAt(tile);
+                    if (standing != null)
+                    {
+                        return new Wall(column, direction, standing);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A medium spider needs two adjacent blocks of the same wall face, a small one is fine with one.
+     */
+    private boolean climbableColumn(BlockPos column, Direction direction)
+    {
+        if (!this.solidAt(column, direction))
         {
             return false;
+        }
+        if (this.mob.getBbWidth() <= MEDIUM_WIDTH)
+        {
+            return true;
+        }
+        Direction tangent = direction.getClockWise();
+        return this.solidAt(column.relative(tangent), direction);
+    }
+
+    /**
+     * Starts the climb at the foot of the wall. Half of the climbs go to the ceiling, the other half
+     * stop once the remaining distance to the ceiling drops below a random threshold.
+     */
+    private void startClimb()
+    {
+        if (this.wall == null || this.wallSide() == null)
+        {
+            this.countFailure();
+            return;
         }
         double ceiling = this.ceilingAbove();
         double start = this.mob.getY();
         double top = ceiling - this.mob.getBbHeight();
         if (Double.isNaN(ceiling) || top <= start + 0.5D)
         {
-            return false;
+            this.countFailure();
+            return;
         }
-        this.pushStopY = this.mob.getRandom().nextBoolean()
-                ? start + this.mob.getRandom().nextDouble() * (top - start)
-                : top;
-        this.pushing = true;
-        this.pushTicks = 0;
+
+        this.climbStopY = this.mob.getRandom().nextBoolean()
+                ? top
+                : start + this.mob.getRandom().nextDouble() * (top - start);
+
+        Direction tangent = this.wall.direction().getClockWise();
+        this.centerAlongX = tangent.getAxis() == Direction.Axis.X;
+        double center = (this.centerAlongX ? this.wall.column().getX() : this.wall.column().getZ()) + 0.5D;
+        if (this.mob.getBbWidth() > MEDIUM_WIDTH)
+        {
+            BlockPos second = this.wall.column().relative(tangent);
+            center = ((this.centerAlongX ? this.wall.column().getX() : this.wall.column().getZ())
+                    + (this.centerAlongX ? second.getX() : second.getZ())) / 2.0D + 0.5D;
+        }
+        this.climbCenter = center;
+        this.climbTopY = start;
+        this.climbing = true;
+        this.attempts = 0;
         this.mob.getNavigation().stop();
-        return true;
+        this.mob.setNoGravity(true);
     }
 
     /**
-     * Drives the spider into the wall until it reaches its stop height or the ceiling stops it. The
-     * spider is then held in place and the idle grip goal keeps it hanging there.
+     * Climbs straight up the middle of the wall column. The position is locked to that middle line, so
+     * the spider cannot slip off the face, and a sudden drop of more than four blocks counts as falling.
      */
-    private void pushTick()
+    private void climbTick()
     {
-        Direction wall = this.wallSide();
-        boolean reached = this.mob.getY() >= this.pushStopY
-                || SurfaceProbe.touching(this.mob, Direction.UP, SurfaceProbe.CONTACT_OFFSET);
-        if (wall == null || reached || ++this.pushTicks > PUSH_MAX_TICKS)
+        if (this.centerAlongX)
         {
-            this.pushing = false;
-            if (reached && wall != null)
-            {
-                this.mob.setDeltaMovement(Vec3.ZERO);
-                this.mob.setNoGravity(true);
-            }
-            this.pauseTicks = this.randomPause();
+            this.mob.setPos(this.climbCenter, this.mob.getY(), this.mob.getZ());
+        }
+        else
+        {
+            this.mob.setPos(this.mob.getX(), this.mob.getY(), this.climbCenter);
+        }
+        this.mob.setNoGravity(true);
+        this.mob.getNavigation().stop();
+        this.mob.setDeltaMovement(Vec3.ZERO);
+        this.mob.setPos(this.mob.getX(), this.mob.getY() + CLIMB_SPEED, this.mob.getZ());
+        this.climbTopY = Math.max(this.climbTopY, this.mob.getY());
+
+        if (this.mob.getY() < this.climbTopY - FALL_DROP)
+        {
+            this.countFailure();
+            this.mob.setNoGravity(false);
             return;
         }
-        Vec3 into = this.mob.position().add(Vec3.atLowerCornerOf(wall.getNormal()));
-        this.mob.getMoveControl().setWantedPosition(into.x, this.mob.getY(), into.z, SPEED);
+        boolean atCeiling = SurfaceProbe.touching(this.mob, Direction.UP, SurfaceProbe.CONTACT_OFFSET);
+        if (atCeiling || this.mob.getY() >= this.climbStopY)
+        {
+            // Reached the chosen height, hold here and let the grip goal keep it there.
+            this.climbing = false;
+            this.attempts = 0;
+            this.mob.setDeltaMovement(Vec3.ZERO);
+            this.mob.setNoGravity(true);
+            this.pauseTicks = this.nextPause();
+        }
+    }
+
+    /**
+     * Counts a failed climb and, for a ceiling spider, keeps drawing a new wall until it comes to rest.
+     */
+    private void countFailure()
+    {
+        this.walking = false;
+        this.climbing = false;
+        this.wall = null;
+        this.mob.setNoGravity(false);
+        this.attempts++;
+        this.pauseTicks = this.attempts < CLIMB_ATTEMPTS ? 20 : this.nextPause();
+        if (this.attempts >= CLIMB_ATTEMPTS)
+        {
+            this.attempts = 0;
+        }
     }
 
     /**
@@ -309,9 +475,6 @@ public class SpiderRoamGoal extends Goal
         return Double.NaN;
     }
 
-    /**
-     * @return the horizontal direction of a wall right next to the spider, or {@code null}
-     */
     @Nullable
     private Direction wallSide()
     {
@@ -321,8 +484,7 @@ public class SpiderRoamGoal extends Goal
             for (int height = 0; height <= WALL_HEIGHT; height++)
             {
                 BlockPos side = base.above(height).relative(direction, WALL_REACH);
-                BlockState state = this.mob.level().getBlockState(side);
-                if (state.isFaceSturdy(this.mob.level(), side, direction.getOpposite()))
+                if (this.solidAt(side, direction))
                 {
                     return direction;
                 }
@@ -331,41 +493,42 @@ public class SpiderRoamGoal extends Goal
         return null;
     }
 
-    /**
-     * @return {@code true} when the given block is a free standing spot of the requested kind
-     */
-    private boolean matches(BlockPos pos, Spot spot)
+    private boolean solidAt(BlockPos pos, Direction direction)
     {
-        if (!this.mob.level().isEmptyBlock(pos) || !this.mob.level().isEmptyBlock(pos.above()))
-        {
-            return false;
-        }
-        BlockPos below = pos.below();
-        if (!this.mob.level().getBlockState(below).isFaceSturdy(this.mob.level(), below, Direction.UP))
-        {
-            return false;
-        }
-        return switch (spot)
-        {
-            case FLOOR -> true;
-            case CEILING -> this.wallBeside(pos);
-        };
+        BlockState state = this.mob.level().getBlockState(pos);
+        return state.isFaceSturdy(this.mob.level(), pos, direction.getOpposite());
     }
 
-    private boolean wallBeside(BlockPos pos)
+    private boolean isCeiling()
     {
-        for (Direction direction : HORIZONTALS)
+        return this.mob.getTags().contains(CEILING_TAG);
+    }
+
+    private int nextPause()
+    {
+        if (this.firstBreak)
         {
-            for (int height = 0; height <= WALL_HEIGHT; height++)
-            {
-                BlockPos side = pos.above(height).relative(direction, WALL_REACH);
-                BlockState state = this.mob.level().getBlockState(side);
-                if (state.isFaceSturdy(this.mob.level(), side, direction.getOpposite()))
-                {
-                    return true;
-                }
-            }
+            this.firstBreak = false;
+            return this.mob.getRandom().nextInt(FIRST_PAUSE_TICKS + 1);
         }
-        return false;
+        return PAUSE_MIN_TICKS
+                + this.mob.getRandom().nextInt(PAUSE_MAX_TICKS - PAUSE_MIN_TICKS + 1);
+    }
+
+    private void reset()
+    {
+        this.walking = false;
+        this.climbing = false;
+        this.wall = null;
+        this.mob.getNavigation().stop();
+    }
+
+    /**
+     * @param column    the wall block the spider climbs
+     * @param direction the direction from the spider into that block
+     * @param tile      the free tile in front of the wall the spider walks to
+     */
+    private record Wall(BlockPos column, Direction direction, BlockPos tile)
+    {
     }
 }
