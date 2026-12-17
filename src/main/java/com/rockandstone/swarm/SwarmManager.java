@@ -437,7 +437,8 @@ public final class SwarmManager
         }
         stall.dashes++;
 
-        if (stall.dashes >= REFRESH_DASH_LIMIT && nearest != null && !isSeenByAnyPlayer(spider))
+        if (stall.dashes >= REFRESH_DASH_LIMIT && nearest != null && !this.isFinalWave()
+                && !isSeenByAnyPlayer(spider))
         {
             this.refreshStuckCreature(spider, nearest);
             return;
@@ -446,6 +447,15 @@ public final class SwarmManager
         double angle = spider.getRandom().nextDouble() * Math.PI * 2.0D;
         spider.setDeltaMovement(Math.cos(angle) * DASH_SPEED, 0.25D, Math.sin(angle) * DASH_SPEED);
         spider.getNavigation().recomputePath();
+    }
+
+    /**
+     * @return {@code true} from the final wave announcement on; the creatures left at that point are
+     * the last ones of the event and are no longer spawned closer to a player
+     */
+    private boolean isFinalWave()
+    {
+        return this.currentWave >= this.totalWaves;
     }
 
     /**
@@ -685,6 +695,8 @@ public final class SwarmManager
             // The cooldown starts when the "almost done" announcement is played.
             this.lastSwarmEndTick = this.server.getTickCount();
             this.finalWaveStartTick = this.server.getTickCount();
+            // No creature is spawned closer once the final wave has been announced.
+            this.spawner.cancelRefreshes();
             SwarmBroadcast.send(level, SwarmBroadcast.finalWave());
             this.musicStopAtTick = this.server.getTickCount()
                     + SwarmBroadcast.MESSAGE_TICKS + MUSIC_TAIL_TICKS;

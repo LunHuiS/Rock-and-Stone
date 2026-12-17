@@ -103,6 +103,15 @@ public final class SwarmSpawner
     }
 
     /**
+     * Drops the creatures that were waiting to be spawned closer to a player, used when the final
+     * wave has been announced and the compensation is over.
+     */
+    public void cancelRefreshes()
+    {
+        this.refreshes.clear();
+    }
+
+    /**
      * Drops all pending spawns.
      */
     public void clear()
