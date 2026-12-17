@@ -396,13 +396,12 @@ public class SpiderRoamGoal extends Goal
             this.countFailure();
             return;
         }
-        // The ceiling and the top of the wall are both measured on the wall column itself, otherwise
-        // the spider can climb past the end of its wall and stop in mid air.
-        double ceiling = this.ceilingAbove(this.wall.column());
+        // The simplest possible reference: the wall itself. Its top is where the climb can end, no
+        // ceiling block is required, so every wall in reach can be climbed and held.
         double wallTop = this.wallTop(this.wall.column());
         double start = this.mob.getY();
-        double top = Math.min(ceiling - this.mob.getBbHeight(), wallTop - this.mob.getBbHeight());
-        if (Double.isNaN(ceiling) || top <= start + 0.5D)
+        double top = wallTop - this.mob.getBbHeight();
+        if (top <= start + 0.5D)
         {
             this.countFailure();
             return;
@@ -525,24 +524,6 @@ public class SpiderRoamGoal extends Goal
         {
             this.attempts = 0;
         }
-    }
-
-    /**
-     * @return the height of the first solid ceiling above the given wall column, or {@code NaN} when
-     * there is none
-     */
-    private double ceilingAbove(BlockPos column)
-    {
-        for (int height = 2; height <= CEILING_SCAN; height++)
-        {
-            BlockPos pos = column.above(height);
-            BlockState state = this.mob.level().getBlockState(pos);
-            if (state.isFaceSturdy(this.mob.level(), pos, Direction.DOWN))
-            {
-                return pos.getY();
-            }
-        }
-        return Double.NaN;
     }
 
     /**
