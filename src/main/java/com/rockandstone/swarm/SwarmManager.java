@@ -61,7 +61,19 @@ public final class SwarmManager
     private static final double HUNT_RANGE = 128.0D;
 
     /** Ticks between two target assignments, the creatures do not need a new one every tick. */
-    private static final int HUNT_INTERVAL_TICKS = 10;    /** The music keeps playing this long after the final wave announcement has been displayed. */
+    private static final int HUNT_INTERVAL_TICKS = 10;
+
+    /** A creature that made no progress for this long is shoved into a dash, five seconds. */
+    private static final int STALL_TICKS = 100;
+
+    /** A creature this close to a player is allowed to stand still, it is already fighting. */
+    private static final double STALL_SAFE_RANGE = 32.0D;
+
+    /** Squared movement below which a creature counts as not moving. */
+    private static final double STALL_EPSILON_SQR = 1.0E-4D;
+
+    /** Speed of the dash that frees a stuck creature. */
+    private static final double DASH_SPEED = 0.6D;    /** The music keeps playing this long after the final wave announcement has been displayed. */
     private static final int MUSIC_TAIL_TICKS = 20 * TICKS_PER_SECOND;
 
     @Nullable
@@ -102,6 +114,9 @@ public final class SwarmManager
 
     /** Countdown of the hunting target refresh. */
     private int huntTimer;
+
+    /** Last seen position and stall time of every swarm creature, keyed by entity id. */
+    private final Map<UUID, Stall> stalls = new HashMap<>();
 
     /** Huge level of the running swarm, {@code 0} for a normal one. */
     private int huge;
@@ -365,6 +380,54 @@ public final class SwarmManager
             {
                 spider.getNavigation().moveTo(anchor, 1.0D);
             }
+            this.checkStall(spider, nearest);
+        }
+    }
+
+    /**
+     * A creature that made no progress for five seconds and is not within thirty two blocks of a
+     * player is stuck on an edge it cannot path around: it dashes into a random direction and asks for
+     * a fresh path at once, so it never stays frozen far away from the fight.
+     */
+    private void checkStall(Spider spider, @Nullable Player nearest)
+    {
+        Vec3 position = spider.position();
+        Stall stall = this.stalls.computeIfAbsent(spider.getUUID(), ignored -> new Stall(position));
+        if (stall.position.distanceToSqr(position) > STALL_EPSILON_SQR)
+        {
+            stall.position = position;
+            stall.ticks = 0;
+            return;
+        }
+
+        stall.ticks += HUNT_INTERVAL_TICKS;
+        if (stall.ticks < STALL_TICKS)
+        {
+            return;
+        }
+        if (nearest != null && nearest.distanceToSqr(spider) <= STALL_SAFE_RANGE * STALL_SAFE_RANGE)
+        {
+            return;
+        }
+
+        stall.ticks = 0;
+        stall.position = position;
+        double angle = spider.getRandom().nextDouble() * Math.PI * 2.0D;
+        spider.setDeltaMovement(Math.cos(angle) * DASH_SPEED, 0.25D, Math.sin(angle) * DASH_SPEED);
+        spider.getNavigation().recomputePath();
+    }
+
+    /**
+     * Position and stall counter of one swarm creature.
+     */
+    private static final class Stall
+    {
+        private Vec3 position;
+        private int ticks;
+
+        private Stall(Vec3 position)
+        {
+            this.position = position;
         }
     }
 
@@ -601,6 +664,7 @@ public final class SwarmManager
         this.spawner.clear();
         this.lastSwarmDay = this.server.overworld().getDayTime() / DAY_LENGTH;
         this.aliveCacheUntil = 0L;
+        this.stalls.clear();
 
         // The music has to be audible before the first creature shows up, a forced swarm starts at once.
         this.music.stop(null);
@@ -624,6 +688,7 @@ public final class SwarmManager
         this.musicStopAtTick = -1L;
         this.spawner.clear();
         this.judgeTicks.clear();
+        this.stalls.clear();
         this.x = 0;
         this.releaseSurvivors();
         LOGGER.info("Glyphid swarm finished");
