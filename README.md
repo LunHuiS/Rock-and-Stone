@@ -21,6 +21,12 @@ This mod is **completely free** and will not be used for any commercial purpose,
 
 ---
 
+## 📥 Download
+
+- 🧩 **CurseForge**: https://www.curseforge.com/minecraft/mc-mods/rock-and-stone
+
+---
+
 ## 🎮 About Deep Rock Galactic
 
 **Deep Rock Galactic** is a cooperative sci-fi shooter developed by Ghost Ship Games.
