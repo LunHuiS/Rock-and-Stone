@@ -61,8 +61,8 @@ public class GuardSpider extends Spider
     private static final AttributeModifier GUARD_SPEED_MODIFIER = new AttributeModifier(
             GUARD_SPEED_MODIFIER_ID, "Face guard", -0.5D, AttributeModifier.Operation.MULTIPLY_TOTAL);
 
-    /** Armour the guard starts with, so a reloaded spider can rebuild its current value. */
-    private static final double BASE_ARMOR = 2.0D;
+    /** Armour the guard starts with, the spider armour of two points scaled by 2.5. */
+    private static final double BASE_ARMOR = 2.0D * 2.5D;
 
     private static final EntityDataAccessor<Integer> DATA_ARMOR_MASK =
             SynchedEntityData.defineId(GuardSpider.class, EntityDataSerializers.INT);
