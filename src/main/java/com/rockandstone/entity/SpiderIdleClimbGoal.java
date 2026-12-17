@@ -193,8 +193,11 @@ public class SpiderIdleClimbGoal extends Goal
         this.mob.setDeltaMovement(Vec3.ZERO);
 
         boolean high = this.mob.getY() > this.startY + HANG_MIN_HEIGHT;
-        boolean touching = SurfaceProbe.anySurface(this.mob) != null;
-        if (high && touching)
+        Direction surface = SurfaceProbe.anySurface(this.mob);
+        // Only a wall or a ceiling may be hung on. Standing on top of the wall (a floor below the
+        // spider) must never keep the gravity off, otherwise the spider floats above the block.
+        boolean hang = high && !this.mob.onGround() && surface != null && surface != Direction.DOWN;
+        if (hang)
         {
             // Hanging: the idle grip goal freezes it on the surface from the next tick on.
             this.mob.setNoGravity(true);

@@ -71,10 +71,9 @@ public class SpiderIdleGripGoal extends Goal
     @Override
     public void stop()
     {
-        if (SurfaceProbe.anySurface(this.mob) == null)
-        {
-            this.mob.setNoGravity(false);
-        }
+        // The gravity is switched off again by tick() on the very next cling, so it is always safe to
+        // hand it back here. Keeping it off used to leave spiders floating in the air.
+        this.mob.setNoGravity(false);
     }
 
     @Override
