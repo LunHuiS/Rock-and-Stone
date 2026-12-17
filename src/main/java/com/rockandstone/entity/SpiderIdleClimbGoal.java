@@ -24,7 +24,10 @@ import net.minecraft.world.phys.Vec3;
 public class SpiderIdleClimbGoal extends Goal
 {
     /** How far away a wall may be searched for. */
-    private static final int WALL_SEARCH = 8;
+    private static final int WALL_SEARCH = 12;
+
+    /** Retry delay after an attempt could not be prepared, three seconds. */
+    private static final int RETRY_TICKS = 60;
 
     /** Walking speed towards the foot of the wall. */
     private static final double WALK_SPEED = 0.8D;
@@ -68,6 +71,8 @@ public class SpiderIdleClimbGoal extends Goal
     private Direction wallDirection;
     @Nullable
     private BlockPos wallColumn;
+    @Nullable
+    private Vec3 walkTarget;
 
     public SpiderIdleClimbGoal(Mob mob)
     {
@@ -100,7 +105,8 @@ public class SpiderIdleClimbGoal extends Goal
             this.cooldown--;
             return false;
         }
-        return true;
+        // Only claim movement when a reachable wall exists, otherwise the stroll has to keep running.
+        return this.drawWall();
     }
 
     @Override
@@ -117,10 +123,17 @@ public class SpiderIdleClimbGoal extends Goal
     @Override
     public void start()
     {
-        this.walking = false;
+        this.walking = true;
         this.pressing = false;
         this.navigationTicks = 0;
-        this.beginAttempt();
+        this.ceilingMode = this.mob.getRandom().nextBoolean();
+        if (this.walkTarget == null)
+        {
+            this.walking = false;
+            this.cooldown = RETRY_TICKS;
+            return;
+        }
+        this.mob.getNavigation().moveTo(this.walkTarget.x, this.walkTarget.y, this.walkTarget.z, WALK_SPEED);
     }
 
     @Override
@@ -141,7 +154,7 @@ public class SpiderIdleClimbGoal extends Goal
     {
         if (this.walking)
         {
-            if (this.mob.getNavigation().isInProgress() && ++this.navigationTicks <= 200)
+            if (this.mob.getNavigation().isInProgress() && ++this.navigationTicks <= 120)
             {
                 return;
             }
@@ -156,33 +169,12 @@ public class SpiderIdleClimbGoal extends Goal
     }
 
     /**
-     * Draws a wall and walks to its foot. Half of the attempts aim for the ceiling, the other half for
-     * a spot somewhere on the wall.
+     * Draws a wall column that has a free tile in front of it and stores it together with the walk
+     * target.
+     *
+     * @return {@code true} when such a wall was found
      */
-    private void beginAttempt()
-    {
-        this.wallDirection = this.drawWall();
-        if (this.wallDirection == null)
-        {
-            this.cooldown = this.randomCooldown();
-            return;
-        }
-        this.ceilingMode = this.mob.getRandom().nextBoolean();
-        BlockPos base = this.mob.blockPosition();
-        int distance = 2 + this.mob.getRandom().nextInt(WALL_SEARCH - 1);
-        BlockPos column = base.relative(this.wallDirection, distance);
-        this.wallColumn = column;
-        Vec3 target = Vec3.atBottomCenterOf(column.relative(this.wallDirection.getOpposite()));
-        this.walking = true;
-        this.navigationTicks = 0;
-        this.mob.getNavigation().moveTo(target.x, target.y, target.z, WALK_SPEED);
-    }
-
-    /**
-     * @return one horizontal direction that has a wall in the search radius, or {@code null}
-     */
-    @Nullable
-    private Direction drawWall()
+    private boolean drawWall()
     {
         Direction[] directions = HORIZONTALS.clone();
         for (int i = directions.length - 1; i > 0; i--)
@@ -193,19 +185,36 @@ public class SpiderIdleClimbGoal extends Goal
             directions[other] = swap;
         }
 
+        BlockPos base = this.mob.blockPosition();
         for (Direction direction : directions)
         {
             for (int distance = 2; distance <= WALL_SEARCH; distance++)
             {
-                BlockPos column = this.mob.blockPosition().relative(direction, distance);
-                if (this.solid(column, direction))
+                BlockPos column = base.relative(direction, distance);
+                if (!this.solid(column, direction))
                 {
-                    this.wallDirection = direction;
-                    return direction;
+                    continue;
                 }
+                BlockPos tile = column.relative(direction.getOpposite());
+                if (!this.mob.level().isEmptyBlock(tile) || !this.mob.level().isEmptyBlock(tile.above()))
+                {
+                    continue;
+                }
+                // The spider has to be able to stand in front of the wall, otherwise the walk fails and
+                // the spider would stand around doing nothing.
+                BlockPos floor = tile.below();
+                BlockState below = this.mob.level().getBlockState(floor);
+                if (!below.isFaceSturdy(this.mob.level(), floor, Direction.UP))
+                {
+                    continue;
+                }
+                this.wallDirection = direction;
+                this.wallColumn = column;
+                this.walkTarget = Vec3.atBottomCenterOf(tile);
+                return true;
             }
         }
-        return null;
+        return false;
     }
 
     /**
@@ -216,7 +225,7 @@ public class SpiderIdleClimbGoal extends Goal
     {
         if (this.wallDirection == null || this.wallColumn == null || !this.wallBeside())
         {
-            this.cooldown = this.randomCooldown();
+            this.cooldown = RETRY_TICKS;
             return;
         }
         this.startY = this.mob.getY();
