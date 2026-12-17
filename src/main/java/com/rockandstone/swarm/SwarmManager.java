@@ -20,12 +20,17 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.Tags;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.slf4j.Logger;
@@ -393,6 +398,74 @@ public final class SwarmManager
             }
             this.checkStall(spider, nearest);
         }
+
+        this.rallyHostiles(level, anchor);
+    }
+
+    /**
+     * Other hostile creatures around the swarm join the hunt while the event runs: they pick the same
+     * players the swarm runs at, so the whole area moves towards the players instead of only the
+     * spiders. Bosses keep their own behaviour.
+     */
+    private void rallyHostiles(ServerLevel level, @Nullable ServerPlayer anchor)
+    {
+        AABB area = new AABB(this.center, this.center).inflate(HUNT_RANGE);
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, area, this::joinsSwarmHunt))
+        {
+            Player nearest = level.getNearestPlayer(mob, HUNT_RANGE);
+            if (nearest != null && nearest.isAlive() && !nearest.isSpectator())
+            {
+                mob.setTarget(nearest);
+            }
+            else if (anchor != null && anchor.isAlive() && anchor.level() == level)
+            {
+                mob.getNavigation().moveTo(anchor, 1.0D);
+            }
+        }
+    }
+
+    /**
+     * @return {@code true} for a non boss hostile creature that is not a swarm spider itself, so a
+     * creature that temporarily shares the aggro and approach logic of the swarm
+     */
+    private boolean joinsSwarmHunt(Mob mob)
+    {
+        if (!(mob instanceof Enemy) || mob instanceof Spider || !mob.isAlive())
+        {
+            return false;
+        }
+        EntityType<?> type = mob.getType();
+        return type != EntityType.ENDER_DRAGON && type != EntityType.WITHER && type != EntityType.WARDEN
+                && !type.is(Tags.EntityTypes.BOSSES);
+    }
+
+    /**
+     * The rallied creatures do not fight each other while the swarm runs: a target that is a hostile
+     * creature itself is rejected, so the whole area stays focused on the players. Harmless targets
+     * and mobs outside of the swarm area keep their normal behaviour.
+     */
+    @SubscribeEvent
+    public static void onTargetChange(LivingChangeTargetEvent event)
+    {
+        SwarmManager manager = get();
+        if (manager == null || !manager.active || manager.levelKey == null)
+        {
+            return;
+        }
+        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide())
+        {
+            return;
+        }
+        if (!(event.getNewTarget() instanceof Enemy) || !manager.joinsSwarmHunt(mob))
+        {
+            return;
+        }
+        if (!mob.level().dimension().equals(manager.levelKey)
+                || mob.position().distanceToSqr(manager.center) > HUNT_RANGE * HUNT_RANGE)
+        {
+            return;
+        }
+        event.setCanceled(true);
     }
 
     /**
