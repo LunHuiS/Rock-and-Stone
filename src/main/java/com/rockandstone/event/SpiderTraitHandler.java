@@ -3,6 +3,7 @@ package com.rockandstone.event;
 import com.rockandstone.entity.GuardSpider;
 import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderFacing;
+import com.rockandstone.entity.SpiderIdleClimbGoal;
 import com.rockandstone.entity.SpiderIdleGripGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
 import com.rockandstone.swarm.SwarmManager;
@@ -55,6 +56,9 @@ public final class SpiderTraitHandler
 
     /** Highest priority, so it wins over the vanilla melee goal while far away. */
     private static final int CHARGE_GOAL_PRIORITY = 0;
+
+    /** Idle climbing sits just below the charge goal, the chase and the escape always win. */
+    private static final int CLIMB_GOAL_PRIORITY = 1;
 
     /** Highest priority, so it overrides the light dependent vanilla target goal. */
     private static final int SENSE_GOAL_PRIORITY = 0;
@@ -132,6 +136,13 @@ public final class SpiderTraitHandler
         if (!hasGoal(spider, SpiderIdleGripGoal.class))
         {
             spider.goalSelector.addGoal(CHARGE_GOAL_PRIORITY, new SpiderIdleGripGoal(spider));
+        }
+
+        // The crafted spiders also crawl up walls when they are idle, cave spiders already do that on
+        // their own and keep the vanilla behaviour untouched.
+        if (!(spider instanceof CaveSpider) && !hasGoal(spider, SpiderIdleClimbGoal.class))
+        {
+            spider.goalSelector.addGoal(CLIMB_GOAL_PRIORITY, new SpiderIdleClimbGoal(spider));
         }
 
         if (!hasGoal(spider, SwarmSenseGoal.class))
