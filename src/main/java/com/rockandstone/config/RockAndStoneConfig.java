@@ -78,8 +78,9 @@ public final class RockAndStoneConfig
                 .comment("Players must have a solid block above their head to count as underground.")
                 .define("requireRoof", true);
         EXCLUDE_CREATIVE_AND_SPECTATOR = builder
-                .comment("Creative and Spectator players never start nor anchor a swarm.")
-                .define("excludeCreativeAndSpectator", true);
+                .comment("Keep creative and spectator players out of swarm anchoring. Off by default, so"
+                        + " a swarm starts, announces and plays its music in every game mode.")
+                .define("excludeCreativeAndSpectator", false);
         builder.pop();
 
         builder.comment("Timing of the underground judgement").push("timing");
