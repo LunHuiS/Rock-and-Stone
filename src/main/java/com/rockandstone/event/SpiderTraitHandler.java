@@ -4,6 +4,7 @@ import com.rockandstone.entity.GuardSpider;
 import com.rockandstone.entity.SpiderChargeGoal;
 import com.rockandstone.entity.SpiderFacing;
 import com.rockandstone.entity.SpiderIdleGripGoal;
+import com.rockandstone.entity.SpiderRoamGoal;
 import com.rockandstone.entity.SwarmSenseGoal;
 import com.rockandstone.swarm.SwarmManager;
 import java.util.List;
@@ -92,6 +93,9 @@ public final class SpiderTraitHandler
     /** Priority of the stroll goal, the slot the vanilla spider uses for it as well. */
     private static final int STROLL_GOAL_PRIORITY = 6;
 
+    /** Priority of the roam goal, above the stroll so the enhanced destination always wins. */
+    private static final int ROAM_GOAL_PRIORITY = 4;
+
     /** Set while this handler hands out targets, so the resulting events do not rally again. */
     private static boolean rallying;
 
@@ -144,6 +148,13 @@ public final class SpiderTraitHandler
         if (!hasGoal(spider, WaterAvoidingRandomStrollGoal.class))
         {
             spider.goalSelector.addGoal(STROLL_GOAL_PRIORITY, new WaterAvoidingRandomStrollGoal(spider, STROLL_SPEED));
+        }
+
+        // Every spider, cave spiders included, roams to points drawn from a 32x32x32 box with the
+        // floor, wall and ceiling variants at a ratio of one to one to one.
+        if (!hasGoal(spider, SpiderRoamGoal.class))
+        {
+            spider.goalSelector.addGoal(ROAM_GOAL_PRIORITY, new SpiderRoamGoal(spider));
         }
 
         // A spider must crawl along the blocks and never jump, so its leap goal is dropped. Cave
