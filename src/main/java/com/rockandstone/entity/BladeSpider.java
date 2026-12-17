@@ -30,8 +30,8 @@ public class BladeSpider extends GuardSpider
     /** Health of the blade, rounded down from 1.4 times the vanilla spider's sixteen points. */
     private static final double MAX_HEALTH = 22.0D;
 
-    /** Armour of the blade, 1.4 times the single armour point of a vanilla spider. */
-    private static final double BASE_ARMOR = 1.0D * 1.4D;
+    /** Armour of the blade, the same two points every other spider carries. */
+    private static final double BASE_ARMOR = 2.0D;
 
     /** Attack of the blade, 2.5 times the vanilla spider's attack. */
     private static final double BASE_ATTACK_DAMAGE = VANILLA_ATTACK_DAMAGE * 2.5D;

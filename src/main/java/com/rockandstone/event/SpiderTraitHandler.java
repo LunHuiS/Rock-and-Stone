@@ -81,7 +81,7 @@ public final class SpiderTraitHandler
     }
 
     /** Armour of a regular spider. Cave spiders stay unarmoured, the guard brings its own value. */
-    private static final double SPIDER_ARMOR = 1.0D;
+    private static final double SPIDER_ARMOR = 2.0D;
 
     /** Radius in blocks in which a spider that found prey rallies the spiders around it. */
     private static final double GROUP_AGGRO_RANGE = 16.0D;
