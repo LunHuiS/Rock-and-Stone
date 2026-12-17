@@ -48,8 +48,10 @@ public final class NaturalSpawnHandler
     }
 
     /**
-     * Replaces one vanilla natural spider group with one telegraphed mixed patch. The remaining
-     * members of that original group are cancelled so a single group cannot create several patches.
+     * One vanilla natural spider group either stays an ordinary single spider or is replaced by one
+     * telegraphed mixed patch. Single spiders and patches come out two to one: only every third
+     * spawned spider triggers a patch, the rest keep their vanilla spawn. The remaining members of a
+     * group that turned into a patch are cancelled, so one group never creates several patches.
      */
     @SubscribeEvent
     public static void onFinalizeSpawn(MobSpawnEvent.FinalizeSpawn event)
@@ -70,12 +72,20 @@ public final class NaturalSpawnHandler
         long gameTick = level.getGameTime();
         long chunk = ChunkPos.asLong(spider.blockPosition());
 
-        event.setSpawnCancelled(true);
         if (state.groupTick == gameTick && state.groupChunk == chunk)
         {
+            // A patch already took this group, every further member of it is cancelled.
+            event.setSpawnCancelled(true);
             return;
         }
 
+        if (level.getRandom().nextInt(3) != 0)
+        {
+            // Two out of three stay a plain single spider, nothing is replaced.
+            return;
+        }
+
+        event.setSpawnCancelled(true);
         state.groupTick = gameTick;
         state.groupChunk = chunk;
         state.spawner.startNaturalPatch(level, spider.position(), level.getRandom());

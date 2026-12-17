@@ -50,9 +50,8 @@ public final class SwarmSpawner
     /** Natural spiders can only be created below this Y coordinate. */
     public static final int NATURAL_SPAWN_Y_LIMIT = 40;
 
-    private static final double NATURAL_PATCH_MIN_WEIGHT = 4.0D;
-    private static final double NATURAL_PATCH_MAX_WEIGHT = 6.0D;
-    private static final int NATURAL_PLACEMENT_ATTEMPTS = 64;
+    /** Weight a natural patch is filled up to, a single spider may already exceed it. */
+    private static final double NATURAL_PATCH_WEIGHT = 1.0D;
 
     /** Distance from the anchor where a patch is most likely to be placed. */
     private static final double SPAWN_DISTANCE_PEAK = 40.0D;
@@ -191,11 +190,14 @@ public final class SwarmSpawner
     }
 
     /**
-     * Plans one natural mixed patch around a spider that passed the vanilla spawn checks. Its
-     * scheduled weight is always between four and eight. Ceiling positions have weight two and
-     * floor positions weight one; an unavailable preferred surface falls back to the other one.
+     * Plans one natural mixed patch around a spider that passed the vanilla spawn checks.
+     * <p>
+     * The patch is built around a single rolled spider. A spider worth one weight or more is the whole
+     * patch; a cheaper one is topped up with further cheap spiders until the patch reaches one weight.
+     * So the total is at least one and may exceed it. Ceiling positions have weight two and floor
+     * positions weight one; an unavailable preferred surface falls back to the other one.
      *
-     * @return the amount of creatures scheduled, or zero when a full minimum-weight patch does not fit
+     * @return the amount of creatures scheduled, or zero when no creature could be placed
      */
     public int startNaturalPatch(ServerLevel level, Vec3 center, RandomSource random)
     {
@@ -204,28 +206,29 @@ public final class SwarmSpawner
                 new CreatureWeight(EntityType.CAVE_SPIDER, RockAndStoneConfig.CAVE_SPIDER_WEIGHT.get()),
                 new CreatureWeight(ModEntities.GUARD_SPIDER.get(), RockAndStoneConfig.GUARD_SPIDER_WEIGHT.get()),
                 new CreatureWeight(ModEntities.BLADE_SPIDER.get(), RockAndStoneConfig.BLADE_SPIDER_WEIGHT.get()));
-        double cheapest = weights.stream().mapToDouble(CreatureWeight::weight).min().orElse(1.0D);
-        double remaining = NATURAL_PATCH_MIN_WEIGHT
-                + random.nextInt((int) (NATURAL_PATCH_MAX_WEIGHT - NATURAL_PATCH_MIN_WEIGHT) + 1);
+
+        List<CreatureWeight> picks = new ArrayList<>();
+        CreatureWeight first = weights.get(random.nextInt(weights.size()));
+        picks.add(first);
+        double remaining = NATURAL_PATCH_WEIGHT - first.weight();
+        while (remaining > EPSILON)
+        {
+            CreatureWeight filler = subUnit(weights, random);
+            if (filler == null)
+            {
+                break;
+            }
+            picks.add(filler);
+            remaining -= filler.weight();
+        }
+
         long spawnWindowTicks = RockAndStoneConfig.SPAWN_WINDOW_SECONDS.get() * 20L;
         long now = level.getGameTime();
         int firstPlanned = this.planned.size();
         int plannedCount = 0;
-        double plannedWeight = 0.0D;
 
-        for (int attempt = 0; attempt < NATURAL_PLACEMENT_ATTEMPTS
-                && remaining >= cheapest - EPSILON; attempt++)
+        for (CreatureWeight pick : picks)
         {
-            CreatureWeight pick = weights.get(random.nextInt(weights.size()));
-            if (pick.weight() > remaining + EPSILON)
-            {
-                pick = cheapest(weights);
-                if (pick.weight() > remaining + EPSILON)
-                {
-                    break;
-                }
-            }
-
             boolean ceiling = random.nextInt(3) < 2;
             boolean actualCeiling = ceiling;
             Vec3 position = findNaturalSpawnPosition(level, center, pick.type(), ceiling, random);
@@ -243,17 +246,31 @@ public final class SwarmSpawner
             int particleMode = random.nextInt(3);
             this.planned.add(new PlannedSpawn(spawnTick, position, pick.type(), particleMode,
                     actualCeiling, true));
-            remaining -= pick.weight();
-            plannedWeight += pick.weight();
             plannedCount++;
         }
 
-        if (plannedWeight < NATURAL_PATCH_MIN_WEIGHT - EPSILON)
+        if (plannedCount == 0)
         {
             this.planned.subList(firstPlanned, this.planned.size()).clear();
-            return 0;
         }
         return plannedCount;
+    }
+
+    /**
+     * @return a creature worth less than one weight, used to top a small patch up, or {@code null}
+     *         when every configured creature is worth one weight or more
+     */
+    private static CreatureWeight subUnit(List<CreatureWeight> weights, RandomSource random)
+    {
+        List<CreatureWeight> small = new ArrayList<>();
+        for (CreatureWeight weight : weights)
+        {
+            if (weight.weight() < 1.0D)
+            {
+                small.add(weight);
+            }
+        }
+        return small.isEmpty() ? null : small.get(random.nextInt(small.size()));
     }
 
     /**
