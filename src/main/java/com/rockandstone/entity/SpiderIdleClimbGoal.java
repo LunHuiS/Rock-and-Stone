@@ -30,6 +30,12 @@ public class SpiderIdleClimbGoal extends Goal
     /** Speed of the push into the wall, the climb itself comes from the collision. */
     private static final double PUSH_SPEED = 0.6D;
 
+    /** Downward speed of the crawl back down a wall. */
+    private static final double DESCEND_SPEED = 0.1D;
+
+    /** How strongly a descent pulls the spider back onto the wall face. */
+    private static final double CENTER_GAIN = 0.25D;
+
     /** A climb this long without gaining height is given up. */
     private static final int STUCK_TICKS = 40;
 
@@ -62,6 +68,7 @@ public class SpiderIdleClimbGoal extends Goal
     private int pressTicks;
     private int stuckTicks;
     private boolean pressing;
+    private boolean descending;
     private boolean ceilingMode;
     private double startY;
     private double stopY;
@@ -122,6 +129,7 @@ public class SpiderIdleClimbGoal extends Goal
     public void start()
     {
         this.pressing = true;
+        this.descending = false;
         this.pressTicks = 0;
         this.stuckTicks = 0;
         this.startY = this.mob.getY();
@@ -142,14 +150,71 @@ public class SpiderIdleClimbGoal extends Goal
             this.mob.setNoGravity(false);
         }
         this.pressing = false;
+        this.descending = false;
+    }
+
+    /**
+     * Turns the climb around at the top of the wall: the spider crawls back down the same face instead
+     * of stepping into the air.
+     *
+     * @return {@code true} when the descent was started
+     */
+    private boolean startDescend()
+    {
+        if (this.wallDirection == null || this.wallColumn == null || this.mob.onGround())
+        {
+            return false;
+        }
+        this.descending = true;
+        this.pressTicks = 0;
+        this.stuckTicks = 0;
+        this.mob.setNoGravity(true);
+        this.mob.getNavigation().stop();
+        return true;
+    }
+
+    /**
+     * Crawls back down the wall face at a steady speed, staying pressed against the wall, until the
+     * ground or the end of the wall is reached.
+     */
+    private void descendTick()
+    {
+        if (this.mob.onGround() || !this.wallBeside())
+        {
+            this.descending = false;
+            this.finish();
+            return;
+        }
+        if (++this.pressTicks > PRESS_TIMEOUT)
+        {
+            this.descending = false;
+            this.finish();
+            return;
+        }
+
+        this.mob.setNoGravity(true);
+        this.mob.getNavigation().stop();
+        BlockPos body = this.wallColumn.atY(this.mob.blockPosition().getY());
+        Vec3 toWall = Vec3.atCenterOf(body).subtract(this.mob.position());
+        this.mob.setDeltaMovement(toWall.x * CENTER_GAIN, -DESCEND_SPEED, toWall.z * CENTER_GAIN);
     }
 
     @Override
     public void tick()
     {
+        if (this.descending)
+        {
+            this.descendTick();
+            return;
+        }
         if (++this.pressTicks > PRESS_TIMEOUT || !this.wallBeside())
         {
-            this.finish();
+            // The wall ends here. A spider on top of a one block wide wall has nowhere to go, so it
+            // crawls back down the same face instead of stepping into the air and falling.
+            if (this.wallBeside() || !this.startDescend())
+            {
+                this.finish();
+            }
             return;
         }
 
